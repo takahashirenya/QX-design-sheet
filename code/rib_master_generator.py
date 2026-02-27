@@ -24,7 +24,7 @@ import classes.Config as cf
 from classes.Geometry import GeometricalAirfoil
 
 # ========= 設定 =========
-mode = "jig"  # "print", "lasercut", "jig", "stilo_lazer"
+mode = "lasercut"  # "print", "lasercut", "jig", "stilo_lazer"
 preview = False  # matplotlibでプレビューを表示するか
 all_at_once = False  # 一つの図面/ファイルにまとめるか
 
@@ -198,6 +198,8 @@ def main():
             offset_arr,
             carbon_length=carbon_radius,
             carbon_depth=carbontip_thickness,
+            offset_up=1.55,
+            offset_down=0 ,
         ).copy()
 
         # ハーフリブ処理
@@ -858,6 +860,7 @@ def add_TEarc(msp, geo, point_ref, radius, spar_center, alpha_rib):
     )
     end = rotated_intersections[1]
     end_angle = np.arctan2(end[1] - rotated_TE_center[1], end[0] - rotated_TE_center[0])
+    attrs = {"layer": "Layer", "color": 7}
 
     if mode == "print":
         msp.add_arc(
@@ -865,7 +868,7 @@ def add_TEarc(msp, geo, point_ref, radius, spar_center, alpha_rib):
             radius=radius,
             start_angle=np.rad2deg(start_angle),
             end_angle=np.rad2deg(end_angle),
-            dxfattribs={"layer": "Layer"},
+            dxfattribs=attrs,
         )
     elif mode in ("lasercut", "stilo_lazer"):
         start_end = start + protrude_length * np.array(
@@ -874,12 +877,8 @@ def add_TEarc(msp, geo, point_ref, radius, spar_center, alpha_rib):
         end_start = end - protrude_length * np.array(
             [-np.sin(end_angle), np.cos(end_angle)]
         )
-        msp.add_line(
-            start + point_ref, start_end + point_ref, dxfattribs={"layer": "Layer"}
-        )
-        msp.add_line(
-            end_start + point_ref, end + point_ref, dxfattribs={"layer": "Layer"}
-        )
+        msp.add_line(start + point_ref, start_end + point_ref, dxfattribs=attrs)
+        msp.add_line(end_start + point_ref, end + point_ref, dxfattribs=attrs)
 
 
 def write_num_with_lines(

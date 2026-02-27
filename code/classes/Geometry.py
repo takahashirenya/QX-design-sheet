@@ -130,6 +130,8 @@ class GeometricalAirfoil:
         offset_arr=[],
         carbon_length=None,  # カーボンチップ長さ [mm]（コード方向）
         carbon_depth=0.0,  # カーボン部の「追加」オフセット量
+        offset_up=1.55,
+        offset_down=0,
     ):
         import numpy as np
 
@@ -138,7 +140,7 @@ class GeometricalAirfoil:
         depth_arr = np.ones(len(dat)) * float(offset_base)
 
         # =========================================================
-        # ① 既存：プランクなど（下面側だけ） ← 元のロジックを維持
+        # ① 既存：プランクなど（下面側だけ）
         # =========================================================
         if len(offset_arr) != 0:
             for i in range(len(offset_arr)):
@@ -177,7 +179,7 @@ class GeometricalAirfoil:
 
             # TE x=chord から前縁側へ carbon_length 戻った位置まで
             x_end = chord
-            x_start = max(0.0, chord - float(carbon_length))
+            x_start = max(0.0, chord - float(carbon_length) - offset_down)
 
             # ---------- まず下面側（x>0） ----------
             lower_start = np.array([x_start, self.y(x_start)])
@@ -207,7 +209,7 @@ class GeometricalAirfoil:
             # ---------- 次に上面側（x<0） ----------
             # 上面は dat_extended では x が「負側」に並んでいるので、
             # chordwise の同じ位置は -x_end ～ -x_start に対応
-            x_start = max(0.0, chord - float(carbon_length - 1.55))
+            x_start = max(0.0, chord - float(carbon_length - offset_up))
             upper_start = np.array([-x_end, self.y(-x_end)])
             upper_end = np.array([-x_start, self.y(-x_start)])
 
