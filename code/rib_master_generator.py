@@ -44,7 +44,7 @@ channel_height = 30  # チャンネル材の高さ
 torelance = 0.1  # チャンネル材とのはめあい交差
 jig_width = 100  # ジグ全体の幅
 jig_height = 45  # ジグの四角部分の高さ
-spar_height = 140  # リブ付時の桁中心とチャンネル材下部との高さ差
+spar_height = 140  # リブ付時の桁中心とチャンネル材下部との高さ差 桁によって径の大きさが違うため、高さは変えた方がよい
 
 # ==== matplotlib（ツールバー画像の問題回避）====
 # ファイル保存は常に非インタラクティブでOK
@@ -199,7 +199,7 @@ def main():
             carbon_length=carbon_radius,
             carbon_depth=carbontip_thickness,
             offset_up=1.55,
-            offset_down=0 ,
+            offset_down=0,
         ).copy()
 
         # ハーフリブ処理
