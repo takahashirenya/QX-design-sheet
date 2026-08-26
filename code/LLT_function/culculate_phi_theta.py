@@ -10,8 +10,8 @@ def calculation_phi_theta(
     deflection: Sequence[float],  # 長さ 2n+1
     theta: Sequence[float],  # 長さ 2n+1 （関数内でrad計算→degで上書き）
     phi: Sequence[float],  # 長さ 2n+1 （関数内でrad計算→degで上書き）
-    bending_moment: Sequence[float],  # 長さ 2n でも 2n+1 でもOK
-    torque: Sequence[float],  # 長さ 2n でも 2n+1 でもOK
+    bending_moment: Sequence[float],  # 長さ 2n+1（両翼端はゼロ）
+    torque: Sequence[float],  # 長さ 2n+1（両翼端はゼロ）
     eix: Sequence[float],  # 長さ 2n
     gj: Sequence[float],  # 長さ 2n
 ) -> None:
@@ -59,25 +59,22 @@ def calculation_phi_theta(
         if len(arr) != exp:
             raise ValueError(f"{name} length mismatch: expected {exp}, got {len(arr)}")
 
-    # --- BM/TQ を右端アクセス(num2+1)に耐えるよう拡張ビューを作る ---
-    #     入力が 2n   : [0..2n-1] -> 末尾を複写して [0..2n] を作る
-    #     入力が 2n+1 : そのまま使う
-    def _mk_plus1(a, name):
-        a = np.asarray(a, dtype=float)
-        if a.size == pans:
-            out = np.empty(pans + 1, dtype=float)
-            out[:pans] = a
-            out[pans] = a[-1]  # 末尾複写（右端の外挿）
-            return out
-        elif a.size == pans + 1:
-            return a
-        else:
-            raise ValueError(
-                f"{name} length mismatch: expected {pans} or {pans+1}, got {a.size}"
-            )
+    # VBA は ReDim(2*n) で 0..2n の配列を作り、翼端値をゼロのまま
+    # 使用する。最終パネル値による外挿はしない。
+    bm_ext = np.asarray(bending_moment, dtype=float)
+    tq_ext = np.asarray(torque, dtype=float)
+    if bm_ext.size != nodes or tq_ext.size != nodes:
+        raise ValueError(
+            f"bending_moment と torque は長さ {nodes}（2n+1）にしてください"
+        )
 
-    bm_ext = _mk_plus1(bending_moment, "bending_moment")
-    tq_ext = _mk_plus1(torque, "torque")
+    # VBA の calculation_deflection は各反復で ReDim してゼロ初期化する。
+    # 前回反復の [deg] 値を再積分すると単位が崩れるため、Python でも
+    # 必ずここで初期化する。
+    for k in range(nodes):
+        deflection[k] = 0.0
+        theta[k] = 0.0
+        phi[k] = 0.0
 
     # --- 安全div: 0/NaN/Inf を検知して寄与を0にする ---
     def safe_div(num, den):

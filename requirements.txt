@@ -1,0 +1,12 @@
+# QX-design-sheet のPython依存関係
+# 対応対象: Python 3.12 / 3.13 / 3.14 (Windows 64-bit)
+
+ezdxf==1.3.0
+
+# Python 3.12～3.14 で利用するバージョン
+matplotlib==3.10.5
+numpy==2.3.2
+pandas==2.3.3
+scikit-learn==1.7.2
+scipy==1.16.1
+xlwings==0.33.16

@@ -22,17 +22,20 @@ def calculation_moment(
     dW: np.ndarray,  # shape: (2*n,)
     dihedral_angle: np.ndarray,  # shape: (2*n,) [deg または rad*angle を下の rad で処理]
     cp: np.ndarray,  # shape: (2, 2*n)  cp[0,:]=y座標, cp[1,:]=z座標
-    y: np.ndarray,  # shape: (2*n,)
-    z: np.ndarray,  # shape: (2*n,)
+    y: np.ndarray,  # shape: (2*n+1,)
+    z: np.ndarray,  # shape: (2*n+1,)
     rad: float = np.pi
     / 180.0,  # 角度が度のときは既定値のまま、既にラジアンなら 1.0 を渡す
 ):
     """
     VBAの Sub calculation_Moment(...) をNumPyで忠実移植。
-    返り値: Bending_Moment, Bending_Moment_T, Shear_Force, Torque （各 shape: (2*n,)）
+    返り値は全て shape=(2*n+1)。両翼端の値はゼロで、後段の
+    たわみ計算が VBA と同じく右端の ``num2 + 1`` を参照できる。
     """
     n = Wing["span_div"]
-    size = 2 * n  # インデックスは 0..2n-1 を想定（VBAのReDim(2*n)と同じ使用範囲）
+    # VBA の ReDim(2*n) は 0..2n の 2n+1 要素を確保する。
+    # 端点は荷重を持たないためゼロのまま残す。
+    size = 2 * n + 1
 
     # 出力配列を0初期化
     Bending_Moment = np.zeros(size, dtype=float)

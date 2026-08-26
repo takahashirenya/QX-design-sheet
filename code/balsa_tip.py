@@ -39,7 +39,8 @@ ROTATE_CENTER_MODE = "bbox_center"  # or "origin"
 
 # ========= ユーティリティ =========
 def create_doc(layer_color=1, lineweight=50):
-    doc = ezdxf.new("R2007", setup=True)
+    # レーザー加工ソフトとの互換性を優先し、AutoCAD 2000 DXFで出力する。
+    doc = ezdxf.new("R2000", setup=True)
     msp = doc.modelspace()
     try:
         doc.layers.new(
