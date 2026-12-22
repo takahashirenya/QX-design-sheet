@@ -411,7 +411,7 @@ def vlm_wing(Wing, state, excel_data, output_circulation_position):
         ) = calculate_aero(
             Wing,
             state,
-            cp[:2, :],
+            cp[1:3, :],  # スパン位置 y と高さ z
             chord_cp,
             setting_angle,
             alpha_effective,

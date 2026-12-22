@@ -4,30 +4,15 @@
 """
 
 import argparse
-from dataclasses import dataclass
 
+from aircraft import compare_structure
 from aircraft import excel_io as xl
+from aircraft.checks import Check, cells, series
 from aircraft.control_surface import dbox_section, linear_control_ratios
 from aircraft.laminate import compressive_strength, laminate_stiffness
 from aircraft.tail_surface import solve_horizontal_tail, solve_vertical_tail
 from aircraft.tube_section import ellipse_tube
 from aircraft.whole_aircraft import cowl_drag_coefficient, evaluate
-
-
-@dataclass(frozen=True)
-class Check:
-    """1項目の比較。許容差は、相対誤差と絶対誤差のどちらかに入ればよい。"""
-
-    name: str
-    value: float
-    expected: float
-    relative: float = 1e-9
-    absolute: float = 0.0
-
-    @property
-    def ok(self):
-        limit = max(self.relative * abs(self.expected), self.absolute)
-        return abs(self.value - self.expected) <= limit
 
 
 def run_horizontal_tail(book):
@@ -83,10 +68,10 @@ def compare_wing(book):
 def compare_tail(book):
     result = run_horizontal_tail(book)
     n = len(result.circulation) // 2
-    yield from _cells(book, "水平尾翼", xl.TAIL, result, xl.SURFACE_CELLS)
+    yield from cells(book, "水平尾翼", xl.TAIL, result, xl.SURFACE_CELLS)
     for name, letter in xl.STRIP_COLUMNS.items():
         expected = book.column(xl.TAIL, letter, n)
-        yield from _series(f"水平尾翼 {name}", getattr(result, name)[n:], expected)
+        yield from series(f"水平尾翼 {name}", getattr(result, name)[n:], expected)
 
 
 def compare_fin(book):
@@ -97,13 +82,13 @@ def compare_fin(book):
     # 保存されている条件は横滑り0で、揚力は翼型のごく小さい反りの分しかない。
     # 桁落ちが残るので、揚力に関わる値の許容差を広げる。
     loose = 1e-5
-    yield from _cells(book, "垂直尾翼", xl.FIN, result, xl.SURFACE_CELLS, loose)
-    yield from _cells(book, "垂直尾翼", xl.FIN, derivatives, xl.LATERAL_CELLS)
+    yield from cells(book, "垂直尾翼", xl.FIN, result, xl.SURFACE_CELLS, loose)
+    yield from cells(book, "垂直尾翼", xl.FIN, derivatives, xl.LATERAL_CELLS)
     for name, letter in xl.STRIP_COLUMNS.items():
         # シートには上端側から順に書かれている
         expected = book.column(xl.FIN, letter, n)
         values = getattr(result, name)[::-1]
-        yield from _series(f"垂直尾翼 {name}", values, expected, loose)
+        yield from series(f"垂直尾翼 {name}", values, expected, loose)
 
 
 def compare_sections(book):
@@ -115,23 +100,23 @@ def compare_sections(book):
     results = [cache[size] for size in map(tuple, dimensions.tolist())]
     for name, letter in xl.SECTION_COLUMNS.items():
         expected = book.column(xl.SPAR, letter, len(results))
-        yield from _series(f"桁断面 {name}", [getattr(r, name) for r in results], expected)
+        yield from series(f"桁断面 {name}", [getattr(r, name) for r in results], expected)
 
 
 def compare_laminates(book):
     for sheet in xl.LAMINATES:
         material, angles, digits = xl.read_laminate(book, sheet)
         result = laminate_stiffness(material, angles)
-        for name, cells in xl.LAMINATE_CELLS.items():
+        for name, addresses in xl.LAMINATE_CELLS.items():
             value = getattr(result, name)
             values = value if isinstance(value, tuple) else (value,)
-            expected = [book.number(sheet, cell) for cell in cells]
+            expected = [book.number(sheet, cell) for cell in addresses]
             # 対称積層で0になるはずの項は丸め誤差だけが残るので、同じ組の最大値を基準にする
             # （カップリング係数は組ごと0なので、面内剛性×板厚を基準にする）
             scale = max(map(abs, expected))
             if name == "b":
                 scale = result.a[0] * result.thickness
-            checks = _series(f"{sheet.strip()} {name}", values, expected, scale=scale)
+            checks = series(f"{sheet.strip()} {name}", values, expected, scale=scale)
             yield from checks
         yield Check(
             f"{sheet.strip()} 最大合応力",
@@ -146,12 +131,12 @@ def compare_control_surface(book):
     results = [dbox_section(c, r, naca, skin) for c, r in zip(chord, ratios)]
     for name, letter in xl.DBOX_COLUMNS.items():
         expected = book.column(xl.FIN, letter, len(results))
-        yield from _series(f"D-BOX {name}", [getattr(r, name) for r in results], expected)
+        yield from series(f"D-BOX {name}", [getattr(r, name) for r in results], expected)
 
 
 def compare_aircraft(book):
     result = run_aircraft(book)
-    yield from _cells(book, "全機", xl.AIRCRAFT, result, xl.AIRCRAFT_CELLS)
+    yield from cells(book, "全機", xl.AIRCRAFT, result, xl.AIRCRAFT_CELLS)
     state, config = xl.read_state(book), xl.read_aircraft_config(book)
     yield Check(
         "全機 カウル抗力係数（VBA）",
@@ -175,22 +160,8 @@ COMPARISONS = {
     "積層板": compare_laminates,
     "D-BOX": compare_control_surface,
     "全機計算": compare_aircraft,
+    **compare_structure.COMPARISONS,
 }
-
-
-def _cells(book, label, sheet, result, cells, relative=1e-9):
-    for name, cell in cells.items():
-        expected = book.number(sheet, cell)
-        yield Check(f"{label} {name}", getattr(result, name), expected, relative)
-
-
-def _series(label, values, expected, relative=1e-9, scale=0.0):
-    if len(values) != len(expected):
-        raise ValueError(f"{label}: 要素数が違います（{len(values)} と {len(expected)}）")
-    for i, (value, reference) in enumerate(zip(values, expected)):
-        yield Check(
-            f"{label}[{i}]", float(value), float(reference), relative, scale * 1e-12
-        )
 
 
 def main():
