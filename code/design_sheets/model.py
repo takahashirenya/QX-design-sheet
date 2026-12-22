@@ -10,7 +10,12 @@ from pathlib import Path
 import numpy as np
 
 import LLT
-from aircraft.airfoil_shape import airfoil_shape, fit_camber, read_coordinates
+from aircraft.airfoil_shape import (
+    airfoil_shape,
+    fit_camber,
+    read_coordinates,
+    resample,
+)
 from aircraft.laminate import PlyMaterial
 from aircraft.performance import AircraftModel
 from aircraft.planform import SectionTable, rib_geometry
@@ -24,15 +29,21 @@ from sheet_tools import find_airfoil
 ENVIRONMENT = "パラメーター"
 WING_RESULT = "主翼(平面形結果)"
 WING_RIBS = "主翼(型紙出力)"
+WING_SPARS = "主翼(桁)"
+WING_DRAWING = "三面図"
 WING_FOILS = tuple(f"主翼翼型{i}" for i in range(1, 6))
 TAIL_FOIL = "水平尾翼翼型"
 FIN_FOIL = "垂直尾翼翼型"
 
 
 def _environment(book, cell, name):
-    value = book.sheets[ENVIRONMENT].range(cell).value
-    if not isinstance(value, (int, float)):
-        raise InputError(f"{ENVIRONMENT} の{name}（{cell}）が数値ではありません")
+    return _cell(book, ENVIRONMENT, cell, name)
+
+
+def _cell(book, sheet, cell, name):
+    value = book.sheets[sheet].range(cell).value
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise InputError(f"{sheet} の{name}（{cell}）が数値ではありません")
     return float(value)
 
 
@@ -71,6 +82,13 @@ def sheet_airfoil_name(book, sheet):
     if not name:
         raise InputError(f"{sheet} の C3 で翼型を選んでください")
     return str(name)
+
+
+def foil_points(book, sheets):
+    """シートで選んだ翼型の座標。点の数をそろえて、混ぜられるようにする。"""
+    return np.array(
+        [resample(airfoil_points(book, sheet_airfoil_name(book, s))) for s in sheets]
+    )
 
 
 def _polynomial(book, sheet):
@@ -120,13 +138,18 @@ def load_fin(book):
 # ---------------------------------------------------------------- 主翼
 
 
+def load_spar_position(book):
+    """主翼の桁の位置。前縁からの割合。"""
+    return _cell(book, WING_RESULT, "J10", "桁位置")
+
+
 def load_wing(book, state):
     """LLT.vlm_wing に渡す (Wing, data)。桁位置は LLT_result と同じセルを使う。"""
     values = LLT.read_from_excel(
         state.airspeed, state.alpha, state.height, wing_sheet_name=WING_RESULT
     )
     wing = values["Wing"]
-    wing["hspar"] = float(book.sheets[WING_RESULT].range("J10").value)
+    wing["hspar"] = load_spar_position(book)
     return wing, values["data"]
 
 
@@ -228,6 +251,43 @@ class WingSection:
     chord: float
     incidence: float
     foil: str  # 翼型のシート名
+
+
+def load_half_ribs(book, count):
+    """プランクまでの短いリブかどうかを、翼根から count 枚分読む。空欄は全長のリブとみなす。"""
+    kinds = book.sheets[WING_DRAWING].range(f"H4:H{4 + count - 1}").value
+    return np.array([kind == "half" for kind in kinds])
+
+
+def load_plank_end(book):
+    """プランクの上面の後端。前縁からの割合。"""
+    return _cell(book, WING_FOILS[0], "R19", "プランクの後端")
+
+
+def load_ribs_end(book):
+    """リブを付ける範囲の外側の端。桁に沿った位置 [m]。"""
+    return _cell(book, WING_SPARS, "G15", "リブ付けスパン")
+
+
+def load_spars(book):
+    """主翼の桁 0〜3番の (始まり [m], 終わり [m], 始まりの外径 [mm], 終わりの外径 [mm])。
+
+    外径は長軸の値。隣の桁に差し込む部分も長さに含む。
+    """
+    table = {
+        "0番": (("N", 6), ("N", 9)),
+        "1番": (("R", 8), ("R", 11)),
+        "2番": (("V", 10), ("V", 13)),
+        "3番": (("Z", 12), ("Z", 14)),
+    }
+    spars = []
+    for name, ends in table.items():
+        positions = [_cell(book, WING_SPARS, f"M{row}", f"{name}の位置") for _, row in ends]
+        sizes = [
+            _cell(book, WING_SPARS, f"{column}{row}", f"{name}の外径") for column, row in ends
+        ]
+        spars.append((*positions, *sizes))
+    return spars
 
 
 def load_wing_sections(book):
