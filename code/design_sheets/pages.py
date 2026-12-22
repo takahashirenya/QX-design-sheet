@@ -862,6 +862,110 @@ EXPORT = Page(
     ),
 )
 
+# ---------------------------------------------------------------- 三面図
+
+DRAWING = Page(
+    "三面図出力",
+    "三面図の出力",
+    notes=(
+        "形と諸元は、主翼・主翼(桁)・尾翼・胴体構造・カウル・全機計算の各シートから取ります。先に「全機計算」まで済ませてください。",
+        "このシートには、計算で決まらない寸法と、図面に書く文字だけを入れます。DXFとPDFは Outputs フォルダに保存します。",
+    ),
+    blocks=(
+        Form(
+            "titles",
+            "表題",
+            (
+                Item("name", "機体名", text=True, default="QX-26"),
+                Item("team", "チーム名", text=True, optional=True),
+                Item("pilot", "パイロット", text=True, optional=True),
+                Item("leader", "設計責任者", text=True, optional=True),
+                Item("aerodynamics", "設計責任者（空力）", text=True, optional=True),
+                Item("structure", "設計責任者（構造）", text=True, optional=True),
+                Item("representative", "代表", text=True, optional=True),
+                Item("load", "構造強度", text=True, default="3G以上"),
+                Item("wing_foil", "主翼翼型", text=True, default="オリジナル翼型"),
+                Item(
+                    "control",
+                    "操縦方法",
+                    text=True,
+                    default="ラダー(舵面式)・エレベーター・体重移動",
+                ),
+            ),
+            6,
+            2,
+        ),
+        Form(
+            "shape",
+            "計算で決まらない寸法",
+            (
+                Item("scale", "尺度（1/n）", "n", default=25.0),
+                Item("center_width", "主翼中央のフィレットの幅", "-", "m", default=1.5),
+                Item("leg_y", "補助脚の左右位置", "-", "m", default=0.5),
+                Item("leg_length", "補助脚の長さ（桁から）", "-", "m", default=0.89),
+                Item("leg_angle", "補助脚の角度（胴体の後方から）", "-", "deg", default=80.0),
+                Item("leg_diameter", "補助脚の外径", "-", "mm", default=50.0),
+                Item("tail_tip_width", "水平尾翼の翼端材の幅", "-", "m", default=0.08),
+                Item("tail_spar_diameter", "水平尾翼桁の外径", "-", "mm", default=35.0),
+                Item("elevator_range", "水平尾翼の舵角（±）", "-", "deg", default=10.0),
+                Item("rudder_range", "ラダーの舵角（±）", "-", "deg", default=15.0),
+                Item(
+                    "pole_end",
+                    "尾端パイプの後端（桁から後方。なければ空欄）",
+                    "-",
+                    "m",
+                    optional=True,
+                ),
+                Item("pole_diameter", "尾端パイプの外径", "-", "mm", default=35.0),
+            ),
+            20,
+            2,
+        ),
+        Grid(
+            "parts",
+            "部品表",
+            (
+                Item("number", "番号", "-", "-"),
+                Item("name", "名称", text=True),
+                Item("material", "材料", text=True),
+            ),
+            6,
+            7,
+            25,
+        ),
+    ),
+    buttons=(Button("三面図出力", "export_three_view", 2, 5),),
+)
+
+# 部品表の初期値。番号は図の引き出し線にも使う
+DRAWING_PARTS = tuple(
+    {"number": i, "name": name, "material": material}
+    for i, (name, material) in enumerate(
+        (
+            ("桁", "CFRPパイプ"),
+            ("縦通材", "ヒノキ"),
+            ("エンドリブ補強材", "CFRP板"),
+            ("リブ", "スタイロフォーム"),
+            ("翼後縁材", "CFRP板"),
+            ("翼後縁補強材", "発泡ウレタン"),
+            ("翼後縁被覆材", "ポリプロピレンテープ"),
+            ("翼外皮", "ポリプロピレンフィルム"),
+            ("翼前縁部外皮", "エスレンシート"),
+            ("リブ補強材", "CFRP板"),
+            ("カウル外皮", "発泡スチロール"),
+            ("キャノピ", "ペットエース"),
+            ("コックピット補強材", "アルミパイプ"),
+            ("コックピット緩衝材", "スタイロフォーム"),
+            ("補助脚", "CFRPパイプ"),
+            ("垂直安定板", "CFRP"),
+            ("ラダー舵面", "発泡スチロール"),
+            ("主翼ウィングレット", "発泡スチロール"),
+            ("尾翼ウィングレット", "発泡スチロール"),
+        ),
+        start=1,
+    )
+)
+
 PAGES = (
     AIRCRAFT,
     ANALYSIS,
@@ -873,4 +977,5 @@ PAGES = (
     MANDREL,
     PREPREG,
     EXPORT,
+    DRAWING,
 )

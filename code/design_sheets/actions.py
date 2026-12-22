@@ -12,9 +12,9 @@ from pathlib import Path
 import numpy as np
 import xlwings as xw
 
-from aircraft.airfoil_shape import resample
 from aircraft.control_surface import dbox_section, linear_control_ratios
 from aircraft.cowl import CowlSpec, cowl_frames, write_fusion_frames
+from aircraft.drawing import draw_three_view, save_pdf
 from aircraft.flight_model import (
     fit_forces,
     plane_rows,
@@ -65,6 +65,7 @@ from aircraft.tail_surface import solve_horizontal_tail, solve_vertical_tail
 from aircraft.weight import MassProperties, combine
 from aircraft.whole_aircraft import cg_shift_derivatives, evaluate
 from design_sheets import model, pages
+from design_sheets.drawing_data import FIXED_FIGURES, three_view_data
 from design_sheets.layout import InputError
 
 OUTPUT_FOLDER = "設計シート"  # Outputs の下に作る
@@ -583,7 +584,7 @@ def _record(book, kind, folder, count):
 @button
 def export_xflr5(book):
     settings = pages.EXPORT.read(book, "settings")
-    spar = float(book.sheets[model.WING_RESULT].range("J10").value)
+    spar = model.load_spar_position(book)
     sections, y, z = [], 0.0, 0.0
     table = model.load_wing_sections(book)
     for i, section in enumerate(table):
@@ -611,24 +612,14 @@ def export_xflr5(book):
     return _record(book, "XFLR5", folder, 1)
 
 
-def _foil_points(book, sheets):
-    """シートで選んだ翼型の座標。点の数をそろえて、混ぜられるようにする。"""
-    return np.array(
-        [
-            resample(model.airfoil_points(book, model.sheet_airfoil_name(book, s)))
-            for s in sheets
-        ]
-    )
-
-
 @button
 def export_fusion(book):
     settings = pages.EXPORT.read(book, "settings")
     config, incidence = model.load_config(book)
     ribs = model.load_wing_ribs(book)
-    spar = float(book.sheets[model.WING_RESULT].range("J10").value)
+    spar = model.load_spar_position(book)
     used = np.flatnonzero(ribs.mixture.any(axis=0))
-    foils = _foil_points(book, [model.WING_FOILS[i] for i in used])
+    foils = model.foil_points(book, [model.WING_FOILS[i] for i in used])
     wing = lifting_surface_sections(
         airfoils=np.tensordot(ribs.mixture[:, used], foils, axes=1),
         chord=ribs.chord,
@@ -640,7 +631,7 @@ def export_fusion(book):
         dihedral=ribs.dihedral,
     )
     geometry, tail_ribs = model.load_tail(book)
-    (foil,) = _foil_points(book, [model.TAIL_FOIL])
+    (foil,) = model.foil_points(book, [model.TAIL_FOIL])
     count = len(tail_ribs.chord)
     tail = lifting_surface_sections(
         airfoils=[foil] * count,
@@ -653,7 +644,7 @@ def export_fusion(book):
         x=config.tail_arm,
     )
     _, fin_ribs = model.load_fin(book)
-    (foil,) = _foil_points(book, [model.FIN_FOIL])
+    (foil,) = model.foil_points(book, [model.FIN_FOIL])
     fin = fin_sections(
         airfoil=foil,
         chord=fin_ribs.chord,
@@ -678,3 +669,20 @@ def _thickness(points, position):
     return float(
         np.interp(position, *upper.T) - np.interp(position, *lower.T)
     )
+
+
+# ---------------------------------------------------------------- 三面図
+
+
+@button
+def export_three_view(book):
+    aircraft, labels, scale, notes = three_view_data(book, _fuselage, _cowl)
+    fixed = Path(book.fullname).parent / FIXED_FIGURES
+    if not fixed.exists():
+        fixed = None
+        notes.append(f"固定図は重ねていません（{FIXED_FIGURES} がありません）")
+    doc = draw_three_view(aircraft, labels, scale, fixed)
+    path = _output_folder(book, "三面図") / f"{labels.name}_三面図.dxf"
+    doc.saveas(path)
+    save_pdf(doc, path.with_suffix(".pdf"), scale)
+    return "\n".join([f"保存しました: {path.parent}", *notes])

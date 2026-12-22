@@ -75,15 +75,26 @@ def wing_state(state):
     }
 
 
-def solve_wing(wing, data, state, linear=False):
-    """主翼を計算し、LLT の Specifications と epsilon（平均吹きおろし角）を返す。"""
-    if linear:
-        return solve_linear_wing(wing, wing_state(state), data)
+def _vlm_wing(wing, data, state):
     from LLT import vlm_wing  # xlwings を読み込むので、使うときだけ import する
 
     work = dict(wing)
     with contextlib.redirect_stdout(io.StringIO()):  # 反復ごとの収束表示を抑える
-        result = vlm_wing(work, wing_state(state), data, True)
+        return vlm_wing(work, wing_state(state), data, True), work
+
+
+def wing_deflection(wing, data, state):
+    """飛行中にたわんだ右翼の桁の位置。翼根から翼端の順の (y, z) [m]。"""
+    result, _ = _vlm_wing(wing, data, state)
+    n = result["n"]
+    return np.column_stack([result["y"][n:], result["z"][n:]])
+
+
+def solve_wing(wing, data, state, linear=False):
+    """主翼を計算し、LLT の Specifications と epsilon（平均吹きおろし角）を返す。"""
+    if linear:
+        return solve_linear_wing(wing, wing_state(state), data)
+    result, work = _vlm_wing(wing, data, state)
     specifications = dict(result["Specifications"])
     specifications["epsilon"] = work["epsilon"]
     return specifications
