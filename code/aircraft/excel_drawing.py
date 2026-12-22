@@ -228,6 +228,11 @@ def read_xflr5(book):
     return book.text(WING, "D36"), sections, int(n("AR5"))
 
 
+def read_tail_height(book):
+    """水平尾翼の高さ [m]"""
+    return book.number(AIRCRAFT, "S35")
+
+
 def read_three_view(book):
     """三面図の計算 three_view の引数。"""
     n = lambda address: book.number(AIRCRAFT, address)  # noqa: E731
@@ -246,7 +251,7 @@ def read_three_view(book):
         "cowl_top": _cowl_outline(book, "AD", "AF"),
         "tail_arm": n("N4"),
         "fin_arm": n("N6"),
-        "tail_height": n("S35"),
+        "tail_height": read_tail_height(book),
     }
 
 
@@ -325,7 +330,7 @@ def read_fusion_tail(book):
         "spar_position": book.number(TAIL, "D31"),
         "thickness": book.number(TAIL_AIRFOIL, "P16") / 100.0,
         "y": ribs("AB"),
-        "z": np.full(len(chord), book.number(AIRCRAFT, "S35")),
+        "z": np.full(len(chord), read_tail_height(book)),
         "incidence": ribs("I"),
         "x": book.number(TAIL, "BL27"),
     }

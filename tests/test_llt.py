@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from conftest import ROOT
 from fake_excel import FakeBook
-from LLT_function.calculate_aero import _polynomial_terms
+from LLT_function.calculate_aero import polynomial_terms
 from LLT_function.update_circulation import update_circulation
 
 
@@ -73,7 +73,7 @@ def test_relaxation_starts_at_third_pass():
 def test_polynomial_derivative(n_terms):
     alpha, reynolds, h = 3.0, 4.0e5, 1e-5
     log_re = np.log10(reynolds)
-    up, _ = _polynomial_terms(alpha + h, reynolds, log_re, n_terms)
-    down, _ = _polynomial_terms(alpha - h, reynolds, log_re, n_terms)
-    _, slope = _polynomial_terms(alpha, reynolds, log_re, n_terms)
+    up, _ = polynomial_terms(alpha + h, reynolds, log_re, n_terms)
+    down, _ = polynomial_terms(alpha - h, reynolds, log_re, n_terms)
+    _, slope = polynomial_terms(alpha, reynolds, log_re, n_terms)
     assert slope == pytest.approx((up - down) / (2.0 * h), rel=1e-6, abs=1e-6)

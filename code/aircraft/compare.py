@@ -152,6 +152,7 @@ def compare_aircraft(book):
             state.airspeed,
             config.cowl_length,
             state.density,
+            state.kinematic_viscosity,
         ),
         book.number(xl.AIRCRAFT, xl.COWL_CD_CELL),
     )

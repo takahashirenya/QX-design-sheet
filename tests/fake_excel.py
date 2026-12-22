@@ -71,6 +71,20 @@ class FakeBook:
     def __init__(self, path):
         self.book = openpyxl.load_workbook(path, data_only=True)
         self.fullname = str(path)
+        self.app = self
+        self.alerts = []
+
+    def alert(self, message, title=None, mode="info"):
+        self.alerts.append((mode, message))
+
+    def add_sheets(self, workbook):
+        """openpyxl のブックにあるシートの値を足す。"""
+        for sheet in workbook:
+            copy = self.book.create_sheet(sheet.title)
+            for row in sheet.iter_rows():
+                for cell in row:
+                    if cell.value is not None:
+                        copy[cell.coordinate] = cell.value
 
     @property
     def sheets(self):

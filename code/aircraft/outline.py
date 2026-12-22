@@ -68,12 +68,13 @@ def lifting_surface_sections(
 
     長さの単位は入力のまま（x 後方、y 右翼側、z 上方が正）。角度は [deg]。
     airfoils: 形は (リブ, 点, 2)。リブごとに配合したあとの翼型
-    thickness: 翼厚比。桁の中心が基準の高さに来るよう、コード長×翼厚比の半分だけ下げる
+    thickness: 翼厚比。全リブで同じ値か、リブごとの値。桁の中心が基準の高さに来るよう、コード長×翼厚比の半分だけ下げる
     x: 桁の位置
     戻り値の形は (リブ, 点, xyz)。
     """
     if dihedral is None:
         dihedral = np.zeros(len(chord))
+    thickness = np.broadcast_to(thickness, np.shape(chord))
     sections = []
     for i, airfoil in enumerate(airfoils):
         points = _scaled_airfoil(airfoil, chord[i])
@@ -84,7 +85,7 @@ def lifting_surface_sections(
         up = -points[:, 0] * sin + points[:, 1] * cos
         # 上反角だけ、機体の前後軸まわりに回す
         cos, sin = _cos_sin(dihedral[i])
-        height = z[i] - chord[i] * thickness * 0.5
+        height = z[i] - chord[i] * thickness[i] * 0.5
         sections.append(np.stack([along + x, y[i] - up * sin, up * cos + height], axis=1))
     return np.array(sections)
 

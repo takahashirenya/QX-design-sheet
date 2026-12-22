@@ -113,6 +113,7 @@ def evaluate_plane(model, state, linear=True):
         state.airspeed,
         c.cowl_length,
         state.density,
+        state.kinematic_viscosity,
     )
     cowl_cd = c.interference * (cowl_only + c.body_area / c.cowl_area * c.body_cd)
     q = state.dynamic_pressure
@@ -354,10 +355,15 @@ def best_glide(points, headwind=0.0, updraft=0.0):
 POLAR_HEIGHTS = tuple(float(h) for h in range(1, 11))  # [m]
 
 
-def trim_polar_by_height(model, state, by_cg_shift, heights=POLAR_HEIGHTS):
+def trim_polar_by_height(
+    model, state, by_cg_shift, heights=POLAR_HEIGHTS, alphas=TRIM_ALPHAS, linear=True
+):
     """高度 [m] ごとのポーラーカーブ（VBA「高度別ポーラー解析」）。"""
     return {
-        h: trim_polar(model, replace(state, height=h), by_cg_shift) for h in heights
+        h: trim_polar(
+            model, replace(state, height=h), by_cg_shift, alphas, linear=linear
+        )
+        for h in heights
     }
 
 

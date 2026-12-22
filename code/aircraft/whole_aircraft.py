@@ -8,6 +8,10 @@
 import math
 from dataclasses import dataclass
 
+import numpy as np
+
+from LLT_function.calculate_aero import polynomial_terms
+
 _RAD = math.pi / 180.0
 _DEG = 180.0 / math.pi
 
@@ -226,18 +230,24 @@ def cg_shift_derivatives(aircraft, wing, tail, config, state):
     )
 
 
-def cowl_drag_coefficient(cdp_coefficients, cd_zero, alpha, airspeed, length, density):
+def cowl_drag_coefficient(
+    cdp_coefficients, cd_zero, alpha, airspeed, length, density, kinematic_viscosity
+):
     """カウルの抗力係数（VBA Cowl_Calculation の結果表示分）。
 
     垂直尾翼翼型の抗力曲線を、迎角0度で cd_zero になるように拡大縮小する。
-    VBAはレイノルズ数を求めるとき、動粘性係数ではなく空気密度で割っている。
-    結果を合わせるため、そのまま残す。
+
+    VBAはレイノルズ数を求めるとき、動粘性係数ではなく空気密度で割っている。15項の係数
+    （移植元のブック）では、結果を合わせるためそのまま残す。16項の係数（リポジトリの
+    ブック）は log Re の式で、その値を入れると意味のない結果になるので、動粘性係数で割る。
     """
-    reynolds = airspeed * length / density
-    c = cdp_coefficients
-    by_reynolds = sum(c[i] * reynolds ** (i - 8) for i in range(9, 15))
-    by_alpha = sum(c[i] * alpha**i for i in range(9))
-    return cd_zero / (c[0] + by_reynolds) * (by_alpha + by_reynolds)
+    count = len(cdp_coefficients)
+    reynolds = airspeed * length / (density if count == 15 else kinematic_viscosity)
+    terms, _ = polynomial_terms(
+        np.array([alpha, 0.0]), reynolds, math.log10(reynolds), count
+    )
+    now, zero = np.asarray(cdp_coefficients) @ terms
+    return cd_zero / zero * now
 
 
 def _sqrt(value):

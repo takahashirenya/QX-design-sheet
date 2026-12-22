@@ -38,6 +38,24 @@ def read_coordinates(path):
     return np.array(points)
 
 
+def resample(points, count=100):
+    """座標点の数と x の並びをそろえる。違う翼型を同じ番号の点どうしで混ぜるのに使う。
+
+    上面と下面を count 個ずつの区間に分け、前縁と後縁に近いほど細かくする。
+    戻り値の点の数は 2・count + 1。
+    """
+    points = np.asarray(points, dtype=float)
+    leading = int(np.argmin(points[:, 0]))
+    upper, lower = points[: leading + 1][::-1], points[leading:]
+    x = (1.0 - np.cos(np.pi * np.arange(count + 1) / count)) / 2.0
+    x = upper[0, 0] + (1.0 - upper[0, 0]) * x
+    top = np.interp(x, upper[:, 0], upper[:, 1])
+    bottom = np.interp(x, lower[:, 0], lower[:, 1])
+    return np.concatenate(
+        [np.column_stack([x, top])[::-1], np.column_stack([x, bottom])[1:]]
+    )
+
+
 @dataclass(frozen=True)
 class AirfoilShape:
     """コード長を1としたときの寸法。"""

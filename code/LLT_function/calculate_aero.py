@@ -5,7 +5,7 @@ _RAD = math.pi / 180.0
 _DEG = 180.0 / math.pi
 
 
-def _polynomial_terms(alpha, Re, log_re, n_terms):
+def polynomial_terms(alpha, Re, log_re, n_terms):
     """翼型多項式の各項と、その α 微分を返す。形は (項数, α の形)。
 
     16項: [1, α..α^10, L, L^2, L^3, αL, α^2 L]（L=log Re。importAirfoil の係数）
@@ -21,13 +21,15 @@ def _polynomial_terms(alpha, Re, log_re, n_terms):
         dterms[p] = p * terms[p - 1]
 
     if n_terms == 16:
-        terms[11:14] = log_re, log_re**2, log_re**3
+        for p in (1, 2, 3):
+            terms[10 + p] = log_re**p
         terms[14] = alpha * log_re
         terms[15] = alpha * alpha * log_re
         dterms[14] = log_re
         dterms[15] = 2.0 * alpha * log_re
     else:
-        terms[9:15] = [Re**p for p in range(1, 7)]
+        for p in range(1, 7):
+            terms[8 + p] = Re**p
     return terms, dterms
 
 
@@ -107,7 +109,7 @@ def calculate_aero(
     a1 = (foil_mixture * Cl_coef[1, :]).sum(axis=1)  # α^1 の合成
     y_cp = cp[0, :]  # cp のスパン位置
 
-    terms, dterms = _polynomial_terms(a_deg, Re, L, n_terms)
+    terms, dterms = polynomial_terms(a_deg, Re, L, n_terms)
 
     def mix(coefficients, values):
         """パネルごとの配合率で合成した係数に、多項式の項を掛けて足す。"""

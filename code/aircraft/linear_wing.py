@@ -12,6 +12,7 @@ import math
 
 import numpy as np
 
+from LLT_function.calculate_aero import polynomial_terms
 from LLT_function.calculate_specifications import calculate_specifications
 from LLT_function.calcurate_moment import calculation_moment
 from LLT_function.influence import influence_matrix
@@ -41,7 +42,7 @@ def solve_linear_wing(wing, state, data):
     chord = data["chord_cp"]
     mixture = data["foil_mixture"]
     airspeed = state["Vair"]
-    # 翼型の多項式をパネルごとに混ぜたもの。形は (15, 2n)
+    # 翼型の多項式をパネルごとに混ぜたもの。形は (項数, 2n)
     cl_c, cdp_c, cm_c = (
         data[name] @ mixture.T for name in ("Cl_coef", "Cdp_coef", "Cm_coef")
     )
@@ -51,9 +52,7 @@ def solve_linear_wing(wing, state, data):
     phi = np.zeros(2 * n + 1)  # ねじれ角 [deg]
 
     def section(alpha, reynolds):
-        terms = np.stack(
-            [alpha**k for k in range(9)] + [reynolds**k for k in range(1, 7)]
-        )
+        terms, _ = polynomial_terms(alpha, reynolds, np.log10(reynolds), len(cl_c))
         return tuple(np.sum(c * terms, axis=0) for c in (cl_c, cdp_c, cm_c))
 
     for _ in range(ITERATIONS):

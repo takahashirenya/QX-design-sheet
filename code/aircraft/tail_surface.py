@@ -16,13 +16,18 @@ from functools import lru_cache
 
 import numpy as np
 
+from LLT_function.calculate_aero import polynomial_terms
+
 _RAD = math.pi / 180.0
 _DEG = 180.0 / math.pi
 
 
 @dataclass(frozen=True)
 class AirfoilPolynomial:
-    """断面係数の多項式。各15項で [1, α..α^8, Re, Re^2 .. Re^6]（α は [deg]）。"""
+    """断面係数の多項式。α は [deg]。項の並びは LLT_function.calculate_aero と同じ。
+
+    移植元のブックの15項と、リポジトリのブックの翼型シートの16項のどちらでもよい。
+    """
 
     cl: np.ndarray
     cdp: np.ndarray
@@ -30,9 +35,7 @@ class AirfoilPolynomial:
 
     def evaluate(self, alpha, reynolds):
         """(Cl, Cdp, Cm) を返す。Cm は空力中心まわり。"""
-        terms = np.stack(
-            [alpha**k for k in range(9)] + [reynolds**k for k in range(1, 7)]
-        )
+        terms, _ = polynomial_terms(alpha, reynolds, np.log10(reynolds), len(self.cl))
         return self.cl @ terms, self.cdp @ terms, self.cm @ terms
 
 
