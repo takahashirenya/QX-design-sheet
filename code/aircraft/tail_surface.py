@@ -12,6 +12,7 @@ Excelの結果を再現するため、VBAの癖もそのまま残している（
 
 import math
 from dataclasses import dataclass
+from functools import lru_cache
 
 import numpy as np
 
@@ -35,8 +36,10 @@ class AirfoilPolynomial:
         return self.cl @ terms, self.cdp @ terms, self.cm @ terms
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class SurfaceGeometry:
+    """尾翼の形。作ったあとで配列の中身を書き換えないこと（計算結果を使い回すため）。"""
+
     chord_nodes: np.ndarray  # リブ位置のコード長 [m]（水平尾翼: 中心→翼端、垂直: 下→上）
     dy: float  # リブ間隔 [m]
     chord_div: int  # コード方向分割数
@@ -96,8 +99,25 @@ class FinDerivatives:
     cn_r: float
 
 
-def _solve_circulation(chord, y, geometry, state, alpha):
-    """コード方向に足した循環と、各ストリップの (y1, y2, コントロールポイント y) を返す。"""
+def _nodes(geometry, symmetric):
+    """リブ位置のコード長と y [m]。水平尾翼は片側の値を左右に並べる。"""
+    chord = np.asarray(geometry.chord_nodes, dtype=float)
+    n = len(chord) - 1
+    if symmetric:
+        chord = np.concatenate([chord[:0:-1], chord])
+        return chord, geometry.dy * np.arange(-n, n + 1)
+    return chord, geometry.dy * np.arange(n + 1)
+
+
+@lru_cache(maxsize=16)
+def _unit_circulation(geometry, symmetric):
+    """速度1 m/s のときの循環を、sin(α) に比例する分と cos(α) に比例する分に分けて返す。
+
+    影響係数は形だけで決まり、右辺は sin(α − 勾配) なので、同じ翼なら迎角や速度を
+    変えても連立方程式を解き直さなくてよい。symmetric は左右対称の翼（水平尾翼）か。
+    戻り値は (sin の分, cos の分)。どちらもコード方向に足した値。
+    """
+    chord, y = _nodes(geometry, symmetric)
     m = geometry.chord_div
     strips = len(chord) - 1
     fraction = np.arange(m + 1) / m
@@ -128,9 +148,16 @@ def _solve_circulation(chord, y, geometry, state, alpha):
         - (1.0 + dx1 / r1) / dy1
         + (1.0 + dx2 / r2) / dy2
     )
-    rhs = -4.0 * math.pi * state.airspeed * np.sin(alpha * _RAD - slope)
-    circulation = np.linalg.solve(influence, rhs).reshape(strips, m).sum(axis=1)
-    return circulation, y1, y2, y_mid
+    rhs = -4.0 * math.pi * np.stack([np.cos(slope), -np.sin(slope)], axis=1)
+    solved = np.linalg.solve(influence, rhs).reshape(strips, m, 2).sum(axis=1)
+    return solved[:, 0], solved[:, 1]
+
+
+def _circulation(geometry, symmetric, state, alpha):
+    """コード方向に足した循環 [m^2/s]。"""
+    with_sin, with_cos = _unit_circulation(geometry, symmetric)
+    angle = alpha * _RAD
+    return state.airspeed * (with_sin * math.sin(angle) + with_cos * math.cos(angle))
 
 
 def _downwash(circulation, y1, y2, y_mid):
@@ -171,15 +198,15 @@ def solve_horizontal_tail(
     ピッチ角速度 state.q は使わない。VBAは q による迎角変化を変数名の綴り違い
     （alphat_tail）へ代入しており、結果に入っていないため、それに合わせている。
     """
-    half = np.asarray(geometry.chord_nodes, dtype=float)
-    n = len(half) - 1
+    n = len(geometry.chord_nodes) - 1
     dy = geometry.dy
-    chord = np.concatenate([half[:0:-1], half])
+    chord, y = _nodes(geometry, symmetric=True)
     chord_cp = (chord[:-1] + chord[1:]) / 2.0
-    y = dy * np.arange(-n, n + 1)
+    y1, y2 = y[:-1], y[1:]
+    y_mid = (y1 + y2) / 2.0
     alpha = state.alpha + incidence + state.elevator - downwash_angle
 
-    circulation, y1, y2, y_mid = _solve_circulation(chord, y, geometry, state, alpha)
+    circulation = _circulation(geometry, True, state, alpha)
     wi = _downwash(circulation, y1, y2, y_mid)
     alpha_induced = _DEG * np.arctan(wi / state.airspeed)
     alpha_effective = alpha + alpha_induced
@@ -244,14 +271,15 @@ def solve_vertical_tail(geometry, state, fin_arm, fin_bottom, wing_area, wing_sp
     fin_arm: 重心から垂直尾翼空力中心までの距離 lf [m]、
     fin_bottom: 重心から測った垂直尾翼下端の高さ zf [m]。
     """
-    chord = np.asarray(geometry.chord_nodes, dtype=float)
     dy = geometry.dy
+    chord, y = _nodes(geometry, symmetric=False)
     chord_cp = (chord[:-1] + chord[1:]) / 2.0
-    y = dy * np.arange(len(chord))
+    y1, y2 = y[:-1], y[1:]
+    y_mid = (y1 + y2) / 2.0
     # VBAのまま。r は [deg/s] なので第3項は [deg] になる
     alpha = state.beta - state.rudder - fin_arm * state.r / state.airspeed
 
-    circulation, y1, y2, y_mid = _solve_circulation(chord, y, geometry, state, alpha)
+    circulation = _circulation(geometry, False, state, alpha)
     # VBAは吹きおろしの計算だけ、循環を上下逆に並べて使っている
     wi = _downwash(circulation[::-1], y1, y2, y_mid)
     alpha_induced = _DEG * np.arctan(wi / state.airspeed)

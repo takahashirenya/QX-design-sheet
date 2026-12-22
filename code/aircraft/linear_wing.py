@@ -13,6 +13,8 @@ import math
 import numpy as np
 
 from LLT_function.calculate_specifications import calculate_specifications
+from LLT_function.calcurate_moment import calculation_moment
+from LLT_function.influence import influence_matrix
 
 _RAD = math.pi / 180.0
 _DEG = 180.0 / math.pi
@@ -26,52 +28,6 @@ def _outward(values, n):
     """翼中心から翼端へ累積する。values はパネルごと、戻り値はリブ位置ごと。"""
     left = np.concatenate([np.cumsum(values[:n][::-1])[::-1], [0.0]])
     return np.concatenate([left, np.cumsum(values[n:])])
-
-
-def _influence(y, z, dihedral, half_width, height):
-    """循環から垂直誘導速度を求める影響係数 Qij（地面に対する鏡像を含む）。"""
-    angle = _RAD * dihedral
-    cos, sin = np.cos(angle), np.sin(angle)
-    dy = y[:, None] - y
-    dz = z[:, None] - z
-    dz_mirror = z[:, None] + z + 2.0 * height
-    yp, zp = dy * cos + dz * sin, -dy * sin + dz * cos
-    ym, zm = dy * cos - dz_mirror * sin, dy * sin + dz_mirror * cos
-
-    def pair(across, up):
-        plus, minus = across - half_width, across + half_width
-        r_plus, r_minus = plus**2 + up**2, minus**2 + up**2
-        return minus / r_minus - plus / r_plus, up / r_minus - up / r_plus
-
-    direct_y, direct_z = pair(yp, zp)
-    mirror_y, mirror_z = pair(ym, zm)
-    difference = angle[:, None] - angle
-    total = angle[:, None] + angle
-    return (
-        direct_y * np.cos(difference)
-        + direct_z * np.sin(difference)
-        - mirror_y * np.cos(total)
-        - mirror_z * np.sin(total)
-    )
-
-
-def _root_moments(force_n, force_t, moment_spar, weight, dihedral, y, z, y_cp, z_cp, n):
-    """リブ位置の曲げモーメントとトルク [N・m]。翼端から内側へ足す。"""
-    angle = _RAD * dihedral
-    vertical = force_n * np.cos(angle) - weight
-    lateral = force_n * np.sin(np.abs(angle))
-    # outside[i, j]: パネル j がリブ i より外側にあるか
-    station = np.arange(2 * n + 1)[:, None]
-    panel = np.arange(2 * n)
-    outside_left = (station <= n) & (panel < station)
-    outside_right = (station >= n) & (panel >= station)
-    outside = outside_left.astype(float) + outside_right
-    outside[n] *= 0.5  # 翼根は左右の両方から足されるので平均にする
-    arm_y = np.abs(y_cp - y[:, None])
-    arm_z = z_cp - z[:, None]
-    bending = np.sum(outside * (vertical * arm_y + lateral * np.abs(arm_z)), axis=1)
-    torque = np.sum(outside * (moment_spar + force_t * arm_z), axis=1)
-    return bending, torque
 
 
 def solve_linear_wing(wing, state, data):
@@ -110,7 +66,7 @@ def solve_linear_wing(wing, state, data):
         z = _outward(dy * np.sin(angle) * side, n)
         y_cp = (y[:-1] + y[1:]) / 2.0
         z_cp = (z[:-1] + z[1:]) / 2.0
-        influence = _influence(y_cp, z_cp, dihedral, dy / 2.0, state["hE"])
+        influence = influence_matrix(y_cp, z_cp, dihedral, dy / 2.0, state["hE"])
 
         local_speed = airspeed - _RAD * state["r"] * y_cp
         reynolds = np.clip(local_speed * chord / state["mu"], *REYNOLDS_RANGE)
@@ -142,17 +98,17 @@ def solve_linear_wing(wing, state, data):
         force_n = q_area * (cl * np.cos(tilt) - cdp * np.sin(tilt))
         force_t = q_area * (-cl * np.sin(tilt) + cdp * np.cos(tilt))
         cm_spar = cm + cl * (wing["hspar"] - wing["hac"])
-        bending, torque = _root_moments(
-            force_n,
-            force_t,
-            q_area * chord * cm_spar,
-            data["dw"],
-            dihedral,
-            y,
-            z,
-            y_cp,
-            z_cp,
-            n,
+        bending, _, _, torque = calculation_moment(
+            wing,
+            state,
+            dN=force_n,
+            dT=force_t,
+            dM_cg=q_area * chord * cm_spar,
+            dW=data["dw"],
+            dihedral_angle=dihedral,
+            cp=np.vstack([y_cp, z_cp]),
+            y=y,
+            z=z,
         )
         # パネルごとの曲げとねじりには、翼端側のリブの値を使う
         outer = np.concatenate([np.arange(n), np.arange(n + 1, 2 * n + 1)])

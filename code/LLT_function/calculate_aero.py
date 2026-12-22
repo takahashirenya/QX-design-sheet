@@ -6,13 +6,13 @@ _DEG = 180.0 / math.pi
 
 
 def _polynomial_terms(alpha, Re, log_re, n_terms):
-    """翼型多項式の各項と、その α 微分を返す。
+    """翼型多項式の各項と、その α 微分を返す。形は (項数, α の形)。
 
     16項: [1, α..α^10, L, L^2, L^3, αL, α^2 L]（L=log Re。importAirfoil の係数）
     15項: [1, α..α^8, Re, Re^2 .. Re^6]（QX-26_20260721.xlsm の係数）
     """
-    terms = np.zeros(n_terms, dtype=float)
-    dterms = np.zeros(n_terms, dtype=float)
+    terms = np.zeros((n_terms, *np.shape(alpha)), dtype=float)
+    dterms = np.zeros_like(terms)
     deg_alpha = 10 if n_terms == 16 else 8
 
     terms[0] = 1.0
@@ -103,43 +103,22 @@ def calculate_aero(
     L = logf(Re)  # (m,)
 
     # --- 出力配列 ---
-    CL = np.zeros(m)
-    Cdp = np.zeros(m)
-    Cm_ac = np.zeros(m)
     a0 = (foil_mixture * Cl_coef[0, :]).sum(axis=1)  # α^0 の合成
     a1 = (foil_mixture * Cl_coef[1, :]).sum(axis=1)  # α^1 の合成
-    Cda = np.zeros(m)
-    Cla = np.zeros(m)
-    Cm_cg = np.zeros(m)
-    dN = np.zeros(m)
-    dT = np.zeros(m)
-    dL = np.zeros(m)
-    dDp = np.zeros(m)
-    dM_cg = np.zeros(m)
-    dM_ac = np.zeros(m)
-
     y_cp = cp[0, :]  # cp のスパン位置
 
-    # 係数は列=翼型なので、@ terms 用に転置
-    ClT = Cl_coef.T  # (5,項数)
-    CdT = Cdp_coef.T  # (5,項数)
-    CmT = Cm_coef.T  # (5,項数)
+    terms, dterms = _polynomial_terms(a_deg, Re, L, n_terms)
 
-    for i in range(m):
-        terms, dterms = _polynomial_terms(
-            float(a_deg[i]), float(Re[i]), float(L[i]), n_terms
-        )
+    def mix(coefficients, values):
+        """パネルごとの配合率で合成した係数に、多項式の項を掛けて足す。"""
+        return np.sum((coefficients @ foil_mixture.T) * values, axis=0)
 
-        mix = foil_mixture[i, :]  # (5,)
-
-        # 係数評価（配合率で合成）
-        CL[i] = float(mix @ (ClT @ terms))
-        Cdp[i] = float(mix @ (CdT @ terms))
-        Cm_ac[i] = float(mix @ (CmT @ terms))
-
-        # Cda = d(Cdp)/dα（αは度ベース）
-        Cda[i] = float(mix @ (CdT @ dterms))
-        Cla[i] = float(mix @ (ClT @ dterms))
+    CL = mix(Cl_coef, terms)
+    Cdp = mix(Cdp_coef, terms)
+    Cm_ac = mix(Cm_coef, terms)
+    # α による微分（αは度ベース）
+    Cda = mix(Cdp_coef, dterms)
+    Cla = mix(Cl_coef, dterms)
 
     # --- 桁位置回りへ ---
     # Wing が属性/辞書両対応

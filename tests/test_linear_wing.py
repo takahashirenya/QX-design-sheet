@@ -8,18 +8,14 @@ import math
 
 import numpy as np
 import pytest
-from LLT_function.calcurate_moment import calculation_moment
 from LLT_function.calculate_aero import calculate_aero
 from LLT_function.calculate_alpha_effective import calculation_alpha_effective
 from LLT_function.calculate_cp import calculation_cp
 from LLT_function.calculate_downwash import calculation_downwash
 from LLT_function.calculate_force import calculation_force
 from LLT_function.calculate_Re import calculate_Re
-from LLT_function.calculate_Rij import calculation_Rij
 from LLT_function.calculate_specifications import calculate_specifications
 from LLT_function.calculaton_yz import calculation_yz
-from LLT_function.caluculate_Qij import calculation_Qij
-from LLT_function.caluculate_ypzp import calculation_ypzp
 from LLT_function.culculate_phi_theta import calculation_phi_theta
 
 from aircraft.linear_wing import solve_linear_wing
@@ -63,14 +59,52 @@ def _case():
     return wing, state, data
 
 
+def _influence_like_vba(y, z, dihedral, half, height):
+    """VBAの式を1組ずつ計算した影響係数。"""
+    n2 = len(y)
+    angle = np.radians(dihedral)
+    result = np.zeros((n2, n2))
+    for i in range(n2):
+        for j in range(n2):
+            dy, dz = y[i] - y[j], z[i] - z[j]
+            dzm = z[i] + z[j] + 2.0 * height
+            c, s, h = math.cos(angle[j]), math.sin(angle[j]), half[j]
+            yp, zp = dy * c + dz * s, -dy * s + dz * c
+            ym, zm = dy * c - dzm * s, dy * s + dzm * c
+            rp, rm = math.hypot(yp - h, zp), math.hypot(yp + h, zp)
+            rpm, rmm = math.hypot(ym - h, zm), math.hypot(ym + h, zm)
+            minus, plus = angle[i] - angle[j], angle[i] + angle[j]
+            result[i, j] = (
+                (-(yp - h) / rp**2 + (yp + h) / rm**2) * math.cos(minus)
+                + (-zp / rp**2 + zp / rm**2) * math.sin(minus)
+                + ((ym - h) / rpm**2 - (ym + h) / rmm**2) * math.cos(plus)
+                + (zm / rpm**2 - zm / rmm**2) * math.sin(plus)
+            )
+    return result
+
+
+def _moments_like_vba(n, dn, dt, dm, dw, dihedral, cp, y, z):
+    """VBAの二重ループどおりに足した、リブ位置の曲げモーメントとトルク。"""
+    bending, torque = np.zeros((2, 2 * n + 1))
+    angle = np.radians(dihedral)
+    for i in range(1, n + 1):
+        for node, panels in ((i, range(i)), (2 * n - i, range(2 * n - i, 2 * n))):
+            for k in panels:
+                arm_y, arm_z = abs(cp[0, k] - y[node]), abs(cp[1, k] - z[node])
+                bending[node] += (dn[k] * math.cos(angle[k]) - dw[k]) * arm_y
+                bending[node] += dn[k] * math.sin(abs(angle[k])) * arm_z
+                torque[node] += dm[k] + dt[k] * (cp[1, k] - z[node])
+    bending[n] *= 0.5
+    torque[n] *= 0.5
+    return bending, torque
+
+
 def _like_vba(wing, state, data):
     wing = dict(wing, dynamic_pressure=0.5 * state["rho"] * state["Vair"] ** 2)
     n2 = 2 * wing["span_div"]
     setting, dihedral, alpha, reynolds, wi = np.zeros((5, n2))
     phi, theta, deflection, y, z = np.zeros((5, n2 + 1))
     cp = np.zeros((3, n2))
-    matrices = np.zeros((9, n2, n2))
-    yp, zp, ymp, zmp, rp, rm, rpm, rmm, influence = matrices
     half = wing["dy"] / 2.0
     lift, induced = np.zeros((2, 3))
 
@@ -105,23 +139,7 @@ def _like_vba(wing, state, data):
             z_center=0.0,
         )
         calculation_cp(wing, state, cp, y, z)
-        calculation_ypzp(wing, state, yp, zp, ymp, zmp, cp, dihedral)
-        calculation_Rij(wing, state, half, yp, zp, ymp, zmp, rp, rm, rpm, rmm)
-        calculation_Qij(
-            wing,
-            state,
-            half,
-            yp,
-            zp,
-            ymp,
-            zmp,
-            rp,
-            rm,
-            rpm,
-            rmm,
-            dihedral,
-            influence,
-        )
+        influence = _influence_like_vba(cp[1], cp[2], dihedral, half, state["hE"])
         alpha_induced = np.zeros(n2)
         limits = {"alpha_max": 20.0, "alpha_min": -10.0}
         calculation_alpha_effective(
@@ -155,17 +173,8 @@ def _like_vba(wing, state, data):
             cl,
             data["chord_cp"],
         )
-        bending, _, _, torque = calculation_moment(
-            wing,
-            state,
-            dN=dn,
-            dT=dt,
-            dM_cg=dm_cg,
-            dW=data["dw"],
-            dihedral_angle=dihedral,
-            cp=cp[1:],
-            y=y,
-            z=z,
+        bending, torque = _moments_like_vba(
+            wing["span_div"], dn, dt, dm_cg, data["dw"], dihedral, cp[1:], y, z
         )
         calculation_phi_theta(
             wing,

@@ -9,9 +9,7 @@ import xlwings as xw
 
 from LLT_function.calculaton_yz import calculation_yz
 from LLT_function.calculate_cp import calculation_cp
-from LLT_function.caluculate_ypzp import calculation_ypzp
-from LLT_function.calculate_Rij import calculation_Rij
-from LLT_function.caluculate_Qij import calculation_Qij
+from LLT_function.influence import influence_matrix
 from LLT_function.update_circulation import update_circulation
 from LLT_function.calculate_downwash import calculation_downwash
 from LLT_function.calculate_alpha_effective import calculation_alpha_effective
@@ -244,19 +242,7 @@ def vlm_wing(Wing, state, excel_data, output_circulation_position):
 
     cp = np.zeros((3, 2 * n))
 
-    yp = np.zeros((n2, n2))
-    zp = np.zeros((n2, n2))
-    ymp = np.zeros((n2, n2))
-    zmp = np.zeros((n2, n2))
-
     ds = Wing["dy"] / 2.0  # パネル半幅
-
-    Rpij = np.zeros((n2, n2))
-    Rmij = np.zeros((n2, n2))
-    Rpijm = np.zeros((n2, n2))
-    Rmijm = np.zeros((n2, n2))
-
-    Qij = np.zeros((n2, n2))
 
     circulation = np.zeros(n2, dtype=float)
     circulation_old = np.zeros_like(circulation)
@@ -342,25 +328,7 @@ def vlm_wing(Wing, state, excel_data, output_circulation_position):
 
         calculation_cp(Wing, state, cp, y, z)
 
-        calculation_ypzp(Wing, state, yp, zp, ymp, zmp, cp, dihedral_angle)
-
-        calculation_Rij(Wing, state, ds, yp, zp, ymp, zmp, Rpij, Rmij, Rpijm, Rmijm)
-
-        calculation_Qij(
-            Wing,
-            state,
-            ds,
-            yp,
-            zp,
-            ymp,
-            zmp,
-            Rpij,
-            Rmij,
-            Rpijm,
-            Rmijm,
-            dihedral_angle,
-            Qij,
-        )
+        Qij = influence_matrix(cp[1], cp[2], dihedral_angle, ds, float(state["hE"]))
 
         update_circulation(
             Wing,

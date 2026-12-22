@@ -28,69 +28,27 @@ def calculation_moment(
     / 180.0,  # 角度が度のときは既定値のまま、既にラジアンなら 1.0 を渡す
 ):
     """
-    VBAの Sub calculation_Moment(...) をNumPyで忠実移植。
-    返り値は全て shape=(2*n+1)。両翼端の値はゼロで、後段の
-    たわみ計算が VBA と同じく右端の ``num2 + 1`` を参照できる。
+    VBAの Sub calculation_Moment(...) と同じ結果を、行列の和で求める。
+    返り値は全て shape=(2*n+1) で、リブ位置の値。両翼端はゼロ、翼根（中央）は
+    左右から求めた値の平均。
     """
     n = Wing["span_div"]
-    # VBA の ReDim(2*n) は 0..2n の 2n+1 要素を確保する。
-    # 端点は荷重を持たないためゼロのまま残す。
-    size = 2 * n + 1
+    node = np.arange(2 * n + 1)[:, None]
+    panel = np.arange(2 * n)
+    # outside[i, j]: リブ i より翼端側にパネル j があれば 1
+    left = (node <= n) & (panel < node)
+    right = (node >= n) & (panel >= node)
+    outside = left.astype(float) + right
+    outside[n] *= 0.5
 
-    # 出力配列を0初期化
-    Bending_Moment = np.zeros(size, dtype=float)
-    Bending_Moment_T = np.zeros(size, dtype=float)
-    Shear_Force = np.zeros(size, dtype=float)
-    Torque = np.zeros(size, dtype=float)
+    angle = rad * dihedral_angle
+    vertical = dN * np.cos(angle) - dW
+    lateral = dN * np.sin(np.abs(angle))
+    arm_y = outside * np.abs(cp[0] - y[:, None])
+    offset_z = outside * (cp[1] - z[:, None])
 
-    # 主要ループ（VBAは i=1..n, j=1..i）
-    for i in range(1, n + 1):  # 1..n
-        num1 = 2 * n - i  # 右翼側の対称インデックス（0..2n-1 の範囲に入る）
-
-        for j in range(1, i + 1):  # 1..i
-            num2 = 2 * n - j  # 右翼側の“荷重位置”インデックス
-
-            # 左翼側の寄与（j-1 を参照）
-            idxL = j - 1
-            # 右翼側の寄与（num2 を参照）
-            idxR = num2
-
-            # 上反角（度→ラジアン換算を rad でコントロール）
-            cosL = np.cos(rad * dihedral_angle[idxL])
-            sinAbsL = np.sin(np.abs(rad * dihedral_angle[idxL]))
-            cosR = np.cos(rad * dihedral_angle[idxR])
-            sinAbsR = np.sin(np.abs(rad * dihedral_angle[idxR]))
-
-            # y, z 距離（絶対値）
-            dy_L = np.abs(cp[0, idxL] - y[i])
-            dz_L = np.abs(cp[1, idxL] - z[i])
-            dy_R = np.abs(cp[0, idxR] - y[num1])
-            dz_R = np.abs(cp[1, idxR] - z[num1])
-
-            # 曲げモーメント（Bending_Moment）
-            Bending_Moment[i] += (dN[idxL] * cosL - dW[idxL]) * dy_L + dN[
-                idxL
-            ] * sinAbsL * dz_L  # 左翼
-            Bending_Moment[num1] += (dN[idxR] * cosR - dW[idxR]) * dy_R + dN[
-                idxR
-            ] * sinAbsR * dz_R  # 右翼
-
-            # T曲げモーメント（Bending_Moment_T）: ヨー方向の曲げ
-            Bending_Moment_T[i] += dT[idxL] * dy_L
-            Bending_Moment_T[num1] += dT[idxR] * dy_R
-
-            # トルク（Torque）: 回りモーメント
-            Torque[i] += dM_cg[idxL] + dT[idxL] * (cp[1, idxL] - z[i])
-            Torque[num1] += dM_cg[idxR] + dT[idxR] * (cp[1, idxR] - z[num1])
-
-            # せん断力（Shear_Force）
-            Shear_Force[i] += dN[idxL] * cosL - dW[idxL]
-            Shear_Force[num1] += dN[idxR] * cosR - dW[idxR]
-
-    # 中央（翼根）位置は左右で二重加算になるので 1/2（VBAと同じ処理）
-    Bending_Moment[n] *= 0.5
-    Bending_Moment_T[n] *= 0.5
-    Torque[n] *= 0.5
-    Shear_Force[n] *= 0.5
-
+    Bending_Moment = arm_y @ vertical + np.abs(offset_z) @ lateral
+    Bending_Moment_T = arm_y @ dT  # ヨー方向の曲げ
+    Shear_Force = outside @ vertical
+    Torque = outside @ dM_cg + offset_z @ dT
     return Bending_Moment, Bending_Moment_T, Shear_Force, Torque
