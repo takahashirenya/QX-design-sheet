@@ -55,10 +55,6 @@ def test_repository_workbook_totals_and_spar_modulus(workbook):
     weight = workbook.sheets["重量推算（慣性モーメント）"]
     masses = [weight.range(f"{column}18").value for column in "MNOPQ"]
     assert weight.range("L4").value == pytest.approx(sum(masses))
-    wing_inertia = weight.range("M22").value
-    assert weight.range("L8").value == pytest.approx(
-        wing_inertia + masses[0] * weight.range("M21").value ** 2
-    )
     spar = workbook.sheets["主翼(桁)"]
     assert spar.range("P104").value == pytest.approx(spar.range("G10").value)
     assert spar.range("P131").value == pytest.approx(spar.range("G10").value)

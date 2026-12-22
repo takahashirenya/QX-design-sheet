@@ -21,6 +21,7 @@ from aircraft.performance import AircraftModel
 from aircraft.planform import SectionTable, rib_geometry
 from aircraft.state import FlightState
 from aircraft.tail_surface import AirfoilPolynomial, SurfaceGeometry
+from aircraft.weight import MassProperties
 from aircraft.whole_aircraft import AircraftConfig, LateralDerivatives, SurfaceSummary
 from design_sheets import pages
 from design_sheets.layout import InputError
@@ -31,6 +32,8 @@ WING_RESULT = "主翼(平面形結果)"
 WING_RIBS = "主翼(型紙出力)"
 WING_SPARS = "主翼(桁)"
 WING_DRAWING = "三面図"
+SPECIFICATION = "全機諸元"
+WEIGHT = "重量推算（慣性モーメント）"
 WING_FOILS = tuple(f"主翼翼型{i}" for i in range(1, 6))
 TAIL_FOIL = "水平尾翼翼型"
 FIN_FOIL = "垂直尾翼翼型"
@@ -253,9 +256,20 @@ class WingSection:
     foil: str  # 翼型のシート名
 
 
+def load_mass_properties(book):
+    """機体全体の重量・重心・慣性モーメント。L4:L13 に MassProperties と同じ順で並ぶ。"""
+    values = [
+        _cell(book, WEIGHT, f"L{4 + i}", name)
+        for i, name in enumerate(
+            ("重量", "Xcg", "Ycg", "Zcg", "Ixx", "Iyy", "Izz", "Ixy", "Iyz", "Ixz")
+        )
+    ]
+    return MassProperties(*values)
+
+
 def load_half_ribs(book, count):
     """プランクまでの短いリブかどうかを、翼根から count 枚分読む。空欄は全長のリブとみなす。"""
-    kinds = book.sheets[WING_DRAWING].range(f"H4:H{4 + count - 1}").value
+    kinds = book.sheets[WING_DRAWING].range(f"S4:S{4 + count - 1}").value
     return np.array([kind == "half" for kind in kinds])
 
 
@@ -310,30 +324,20 @@ class Laminate:
     digits: int
 
 
-def load_laminates(book):
-    """{部材: Laminate}"""
-    materials = pages.LAMINATE.read(book, "material")
-    plies = pages.LAMINATE.read(book, "plies")
-    angles = {}
-    for i, name in enumerate(plies["name"]):
-        row = [plies[f"ply{k}"][i] for k in range(1, pages.PLIES + 1)]
-        used = [v for v in row if v is not None]
-        if not used or row[: len(used)] != used:
-            raise InputError(f"積層構成の「{name}」は、1層目から空欄をあけずに入れてください")
-        angles[name] = tuple(used)
-    laminates = {}
-    for i, name in enumerate(materials["name"]):
-        if name not in angles:
-            raise InputError(f"積層構成の「{name}」に積層角の行がありません")
-        values = {k: v[i] for k, v in materials.items() if k not in ("name", "digits")}
-        values["thickness"] *= 1.0e-3
-        laminates[name] = Laminate(
-            PlyMaterial(**values), angles[name], int(materials["digits"][i])
-        )
-    return laminates
+def load_laminate(book, name):
+    if name not in pages.SPARS:
+        raise InputError(f"積層構成は {'、'.join(pages.SPARS)} から選んでください")
+    page = pages.SPARS[name]
+    values = page.read(book, "material")
+    digits = int(values.pop("digits"))
+    values["thickness"] *= 1.0e-3
+    angles = tuple(page.read(book, "plies")["angle"])
+    return Laminate(PlyMaterial(**values), angles, digits)
 
 
-def find_laminate(laminates, name):
-    if name not in laminates:
-        raise InputError(f"積層構成に「{name}」がありません")
-    return laminates[name]
+def load_project_name(book):
+    """ファイル名に使う機体名。"""
+    name = book.sheets[SPECIFICATION].range("M3").value
+    if not name:
+        raise InputError(f"{SPECIFICATION} の機体名（M3）が空欄です")
+    return str(name).strip()

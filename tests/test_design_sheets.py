@@ -1,24 +1,22 @@
 """計算シートの配置と、ボタンの処理を確かめる。Excelは起動せず、値だけを読み書きする。"""
 
 import shutil
+from dataclasses import asdict
 from itertools import combinations
 from pathlib import Path
 
 import pytest
 from fake_excel import FakeBook
 
-import setup_sheets
-import sheet_tools
 from aircraft import excel_drawing as xd
-from aircraft import excel_io as xl
-from aircraft import excel_structure as xs
-from design_sheets import actions, pages
+from aircraft.weight import MassProperties, combine
+from design_sheets import actions, model, pages
 from design_sheets.book import make_workbook
-from design_sheets.initial import LAMINATE_NAMES, read_initial
+from design_sheets.initial import LAMINATE_SHEETS, MANDREL_SHEETS, read_initial
 from design_sheets.layout import Form, InputError
 
 ROOT = Path(__file__).resolve().parent.parent
-BUTTONS = [button for page in pages.PAGES for button in page.buttons]
+BUTTONS = [(page, button) for page in pages.PAGES for button in page.buttons]
 
 
 def _open(tmp_path, monkeypatch, initial):
@@ -58,13 +56,17 @@ def test_tables_do_not_overlap(page):
 
 
 def test_every_button_has_a_function():
-    for button in BUTTONS:
+    for _, button in BUTTONS:
         assert callable(getattr(actions, button.function))
 
 
 def test_blank_inputs_are_reported_on_screen(empty_workbook):
     """入力がないときは、例外で止まらず、どこが空欄かを知らせる。"""
-    for button in BUTTONS:
+    # 重量推算は、もとからあるシートに値がある
+    for page, button in BUTTONS:
+        if button.function == "copy_mass_properties":
+            continue
+        empty_workbook.activate(page.name)
         count = len(empty_workbook.alerts)
         getattr(actions, button.function)()
         (mode, message), *rest = empty_workbook.alerts[count:]
@@ -73,16 +75,33 @@ def test_blank_inputs_are_reported_on_screen(empty_workbook):
 
 
 def test_wrong_input_names_the_cell(workbook):
-    pages.AIRCRAFT.sheet(workbook).range((9, 4)).value = "速い"
-    with pytest.raises(InputError, match="全機計算 の「飛行条件」の 全機迎角"):
+    pages.AIRCRAFT.sheet(workbook).range((36, 4)).value = "速い"
+    with pytest.raises(InputError, match="全機諸元 の「飛行条件」の 全機迎角"):
         pages.AIRCRAFT.read(workbook, "state")
+
+
+def _has_values(book, page, button):
+    """桁のページのうち、移植元に型紙やマンドレルの値がないものを見分ける。"""
+    if page not in pages.SPARS.values():
+        return True
+    try:
+        if "mandrel" in button.function:
+            page.read(book, "taper"), page.read(book, "ends")
+        if "prepreg" in button.function:
+            page.read(book, "cut")
+            return None not in page.read(book, "plies")["pieces_around"]
+    except InputError:
+        return False
+    return True
 
 
 def test_all_buttons_run(workbook):
     """時間のかかる NLFS 用の出力と、高度別ポーラーを除く。"""
     skipped = {"copy_mass_properties", "run_trim_by_height", "export_plane_file"}
-    for button in BUTTONS:
-        if button.function not in skipped:
+    blank = [(page, b) for page, b in BUTTONS if not _has_values(workbook, page, b)]
+    for page, button in BUTTONS:
+        if button.function not in skipped and (page, button) not in blank:
+            workbook.activate(page.name)
             getattr(actions, button.function)()
     assert [m for mode, m in workbook.alerts if mode == "critical"] == []
     result = pages.AIRCRAFT.read(workbook, "coefficients")
@@ -91,41 +110,59 @@ def test_all_buttons_run(workbook):
     assert result["excess_lift"] == pytest.approx(balance, rel=1e-9)
 
 
-def test_mass_properties_match_the_source_workbook(workbook, reference_book):
-    actions.run_mass_properties()
-    total = pages.MASS.read(workbook, "total")
-    for name, cell in xs.AIRCRAFT_MASS_CELLS.items():
-        expected = reference_book.number(xs.WEIGHT, cell)
-        assert total[name] == pytest.approx(expected, rel=1e-9, abs=1e-9)
+def test_weight_sheet_totals_match_the_calculation(workbook):
+    """重量推算シートの数式の結果を、部品の欄から計算した値と比べる。"""
+    columns = workbook.sheets[model.WEIGHT].range("M18:Q27").value
+    parts = [MassProperties(*(value or 0.0 for value in part)) for part in zip(*columns)]
+    expected, total = combine(parts), model.load_mass_properties(workbook)
+    for name, value in asdict(expected).items():
+        assert getattr(total, name) == pytest.approx(value, rel=1e-9, abs=1e-9), name
     actions.copy_mass_properties()
     mass = pages.AIRCRAFT.read(workbook, "mass")
-    assert mass["ixx"] == total["ixx"] and mass["cg_height"] == total["z"]
+    assert mass["ixx"] == total.ixx and mass["cg_height"] == total.z
 
 
 def test_laminates_match_the_source_workbook(workbook, reference_book):
     """胴体は、シートの板厚が壊れているので比べない。"""
-    actions.run_laminates()
-    result = pages.LAMINATE.read(workbook, "result")
-    for sheet, name in LAMINATE_NAMES.items():
-        if name == "胴体":
-            continue
-        ex = result["ex"][result["name"].index(name)]
-        assert ex == pytest.approx(reference_book.number(sheet, "I26"), rel=1e-9)
+    for name, sheet in LAMINATE_SHEETS.items():
+        page = pages.SPARS[name]
+        workbook.activate(page.name)
+        actions.run_laminate()
+        if name != "胴体":
+            ex = page.read(workbook, "result")["ex"]
+            assert ex == pytest.approx(reference_book.number(sheet, "I26"), rel=1e-9)
 
 
 def test_prepreg_widths_match_the_source_workbook(workbook, reference_book):
-    actions.run_prepreg()
-    widths = pages.PREPREG.read(workbook, "widths")
-    sheet = next(s for s in xl.LAMINATES if xd.has_prepreg_result(reference_book, s))
-    for values, row in zip(
-        widths.values(), xd.read_prepreg_widths(reference_book, sheet)
-    ):
-        assert values == pytest.approx(list(row), rel=1e-9)
+    checked = []
+    for name, sheet in LAMINATE_SHEETS.items():
+        if not xd.has_prepreg_result(reference_book, sheet):
+            continue
+        page = pages.SPARS[name]
+        workbook.activate(page.name)
+        actions.run_prepreg()
+        widths = page.read(workbook, "widths")
+        for values, row in zip(
+            widths.values(), xd.read_prepreg_widths(reference_book, sheet)
+        ):
+            assert values == pytest.approx(list(row), rel=1e-9), name
+        checked.append(name)
+    assert checked == ["1番", "3番", "胴接", "胴体"]
 
 
-def test_only_ported_macros_are_reassigned():
-    call = setup_sheets.moved_macro("QX-26.xlsm!createFilePulldown.addfileName")
-    assert call == "'xlwings_reader.RunPythonScript \"sheet_tools\", \"update_airfoil_list\"'"
-    assert setup_sheets.moved_macro("LLT_1") is None
-    for function in setup_sheets.MOVED_MACROS.values():
-        assert callable(getattr(sheet_tools, function))
+def test_mandrel_stations_match_the_source_workbook(workbook, reference_book):
+    for name, sheet in MANDREL_SHEETS.items():
+        page = pages.SPARS[name]
+        workbook.activate(page.name)
+        actions.run_mandrel()
+        result = page.read(workbook, "stations")
+        expected = xd.read_mandrel_stations(reference_book, sheet)
+        for key, row in zip(("x", "vertical", "horizontal"), expected):
+            assert result[key] == pytest.approx(list(row), rel=1e-9), name
+
+
+def test_spar_buttons_need_a_spar_sheet(workbook):
+    workbook.activate("パラメーター")
+    actions.run_laminate()
+    ((mode, message),) = workbook.alerts
+    assert mode == "critical" and "パラメーター" in message

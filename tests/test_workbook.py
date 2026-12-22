@@ -39,6 +39,8 @@ def test_every_page_has_its_buttons():
             for button in page.buttons
         ]
         assert macros[page.name] == expected, page.name
+    # VBAから移したボタン
+    assert macros["主翼(桁)"] == ["Sheet_UpdateSparSections"]
 
 
 def test_pages_have_the_layout_of_the_code():
@@ -57,11 +59,16 @@ def test_buttons_run_with_the_values_in_the_book(tmp_path, monkeypatch):
     book = FakeBook(PATH)
     book.fullname = str(tmp_path / PATH.name)
     monkeypatch.setattr(actions.xw.Book, "caller", staticmethod(lambda: book))
-    actions.run_mass_properties()  # 「重心・慣性を取り込む」は、この結果を使う
     for page in pages.PAGES:
         for button in page.buttons:
             if button.function not in SLOW:
+                book.activate(page.name)
                 getattr(actions, button.function)()
-    assert [message for mode, message in book.alerts if mode != "info"] == []
+    # 型紙やマンドレルの値がまだない桁は、どの欄が空欄かを知らせる
+    problems = [message for mode, message in book.alerts if mode != "info"]
+    spars = tuple(f"{page.name} の「" for page in pages.SPARS.values())
+    assert all(m.startswith(spars) and m.endswith("空欄です") for m in problems), problems
+    # 胴接と胴体桁は、型紙もマンドレルも計算できる
+    assert not any(m.startswith(("胴接", "胴体桁")) for m in problems)
     results = pages.AIRCRAFT.read(book, "coefficients")
     assert all(value is not None for value in results.values())

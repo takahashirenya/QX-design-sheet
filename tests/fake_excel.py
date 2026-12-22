@@ -78,15 +78,12 @@ class FakeBook:
         self.alerts.append((mode, message))
 
     def add_sheets(self, workbook):
-        """openpyxl のブックにあるシートの値を足す。同じ名前のシートは置き換える。"""
+        """openpyxl のブックにあるシートの値を、同じ名前のシートの同じ場所に書く。"""
         for sheet in workbook:
-            if sheet.title in self.book.sheetnames:
-                del self.book[sheet.title]
-            copy = self.book.create_sheet(sheet.title)
             for row in sheet.iter_rows():
                 for cell in row:
-                    if cell.value is not None:
-                        copy[cell.coordinate] = cell.value
+                    if cell.has_style:
+                        self.book[sheet.title][cell.coordinate] = cell.value
 
     @property
     def sheets(self):
