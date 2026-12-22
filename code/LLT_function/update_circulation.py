@@ -2,7 +2,7 @@ import numpy as np
 
 
 def update_circulation(Wing, state, iteration, circulation, circulation_old):
-    coef = 0.18  # 緩和係数 これ以上は収束しにくくなるよ。
+    coef = 0.1  # 緩和係数（ExcelのVBAと同じ値）
 
     n2 = 2 * int(Wing["span_div"])
 
@@ -21,7 +21,9 @@ def update_circulation(Wing, state, iteration, circulation, circulation_old):
     circulation = _view1d(circulation, "circulation")
     circulation_old = _view1d(circulation_old, "circulation_old")
 
-    if iteration > 1:
+    # iteration は1始まり。1回目の循環はまだ計算前のゼロなので、2回目は緩和せずに
+    # そのまま受け取り、3回目から緩和する（VBAの0始まりの iteration > 1 と同じ）。
+    if iteration > 2:
         # Γ_new = Γ_old + coef*(Γ - Γ_old)
         circulation[:] = circulation_old + coef * (circulation - circulation_old)
 

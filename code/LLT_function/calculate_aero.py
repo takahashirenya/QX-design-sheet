@@ -5,6 +5,32 @@ _RAD = math.pi / 180.0
 _DEG = 180.0 / math.pi
 
 
+def _polynomial_terms(alpha, Re, log_re, n_terms):
+    """翼型多項式の各項と、その α 微分を返す。
+
+    16項: [1, α..α^10, L, L^2, L^3, αL, α^2 L]（L=log Re。importAirfoil の係数）
+    15項: [1, α..α^8, Re, Re^2 .. Re^6]（QX-26_20260721.xlsm の係数）
+    """
+    terms = np.zeros(n_terms, dtype=float)
+    dterms = np.zeros(n_terms, dtype=float)
+    deg_alpha = 10 if n_terms == 16 else 8
+
+    terms[0] = 1.0
+    for p in range(1, deg_alpha + 1):
+        terms[p] = terms[p - 1] * alpha
+        dterms[p] = p * terms[p - 1]
+
+    if n_terms == 16:
+        terms[11:14] = log_re, log_re**2, log_re**3
+        terms[14] = alpha * log_re
+        terms[15] = alpha * alpha * log_re
+        dterms[14] = log_re
+        dterms[15] = 2.0 * alpha * log_re
+    else:
+        terms[9:15] = [Re**p for p in range(1, 7)]
+    return terms, dterms
+
+
 def calculate_aero(
     Wing,
     state,
@@ -28,9 +54,11 @@ def calculate_aero(
     assert Re.shape == (m,)
     assert dihedral_angle.shape == (m,)
     assert foil_mixture.shape == (m, 5)
-    assert Cl_coef.shape == (16, 5)
-    assert Cdp_coef.shape == (16, 5)
-    assert Cm_coef.shape == (16, 5)
+    n_terms = Cl_coef.shape[0]
+    assert n_terms in (15, 16), "翼型多項式は15項か16項にしてください"
+    assert Cl_coef.shape == (n_terms, 5)
+    assert Cdp_coef.shape == (n_terms, 5)
+    assert Cm_coef.shape == (n_terms, 5)
 
     # --- dy の取得（_dy_full_cache -> dy -> Wing['dy']） ---
     if hasattr(Wing, "_dy_full_cache"):
@@ -93,27 +121,14 @@ def calculate_aero(
     y_cp = cp[0, :]  # cp のスパン位置
 
     # 係数は列=翼型なので、@ terms 用に転置
-    ClT = Cl_coef.T  # (5,16)
-    CdT = Cdp_coef.T  # (5,16)
-    CmT = Cm_coef.T  # (5,16)
+    ClT = Cl_coef.T  # (5,項数)
+    CdT = Cdp_coef.T  # (5,項数)
+    CmT = Cm_coef.T  # (5,項数)
 
-    # --- 16基底で評価（各 i を逐次。必要ならベクトル化可） ---
-    # terms = [1, a..a^10, L, L^2, L^3, aL, a^2 L]
     for i in range(m):
-        a = float(a_deg[i])
-        logR = float(L[i])
-
-        terms = np.empty(16, dtype=float)
-        terms[0] = 1.0
-        apow = 1.0
-        for k in range(1, 11):  # α^1..α^10
-            apow *= a
-            terms[k] = apow
-        terms[11] = logR
-        terms[12] = logR * logR
-        terms[13] = terms[12] * logR
-        terms[14] = a * logR
-        terms[15] = (a * a) * logR
+        terms, dterms = _polynomial_terms(
+            float(a_deg[i]), float(Re[i]), float(L[i]), n_terms
+        )
 
         mix = foil_mixture[i, :]  # (5,)
 
@@ -123,11 +138,6 @@ def calculate_aero(
         Cm_ac[i] = float(mix @ (CmT @ terms))
 
         # Cda = d(Cdp)/dα（αは度ベース）
-        dterms = np.zeros(16, dtype=float)
-        for p in range(1, 11):
-            dterms[p] = p * (a ** (p - 1))  # d(α^p)/dα = p·α^(p-1)
-        dterms[14] = logR  # d(α·logR)/dα = logR
-        dterms[15] = 2.0 * a * logR  # d(α^2·logR)/dα = 2α·logR
         Cda[i] = float(mix @ (CdT @ dterms))
         Cla[i] = float(mix @ (ClT @ dterms))
 
