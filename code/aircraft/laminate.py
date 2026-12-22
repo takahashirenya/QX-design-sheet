@@ -61,8 +61,10 @@ def _symmetric(terms):
     return np.array([[t11, t12, t16], [t12, t22, t26], [t16, t26, t66]])
 
 
-def laminate_stiffness(material, angles):
+def laminate_stiffness(material, angles, counted=None):
     """積層角 [deg]（内側から）を与えて剛性を求める。
+
+    counted を与えると、内側から counted 枚だけを剛性に数える。厚さは全部の枚数で決まる。
 
     Excelの結果を再現するため、次の2点は一般的な古典積層理論と違うまま残した。
     - Q12 = νT・EL・(1 − νL・νT)。通常は (1 − νL・νT) で割る。
@@ -74,6 +76,8 @@ def laminate_stiffness(material, angles):
     q22 = material.e_t / poisson
     q66 = material.g_lt
     q_bar = np.array([_q_bar(q11, q12, q22, q66, math.radians(v)) for v in angles])
+    if counted is not None:
+        q_bar[counted:] = 0.0
 
     n = len(angles)
     z = material.thickness * (np.arange(n + 1) - n / 2.0)
@@ -115,9 +119,14 @@ def laminate_stiffness(material, angles):
     )
 
 
-def _ply_stress(material_axes_angles, stiffness, strain):
-    """層ごとの (σL, σT, τLT) [GPa]。strain は [ε0, κ] の6成分。"""
-    layer_strain = strain[:3] + stiffness.z_mid[:, None] * strain[3:]
+def ply_stress(material_axes_angles, stiffness, strain, z=None):
+    """層ごとの (σL, σT, τLT) [GPa]。
+
+    material_axes_angles: 積層角 [rad]、strain: [ε0, κ] の6成分、
+    z: 応力を求める板厚方向の位置 [m]。省略すると層の中心。
+    """
+    z = stiffness.z_mid if z is None else z
+    layer_strain = strain[:3] + z[:, None] * strain[3:]
     sx, sy, sxy = np.einsum("kij,kj->ki", stiffness.q_bar, layer_strain).T
     c, s = np.cos(2.0 * material_axes_angles), np.sin(2.0 * material_axes_angles)
     mean, half = (sx + sy) / 2.0, (sx - sy) / 2.0
@@ -136,7 +145,7 @@ def compressive_strength(material, angles, digits):
     load, step, refinements = 0.0, -1.0e6, 0
     for _ in range(1001):
         load += step
-        s_l, s_t, s_lt = _ply_stress(theta, stiffness, unit_strain * load)
+        s_l, s_t, s_lt = ply_stress(theta, stiffness, unit_strain * load)
         safe = (
             (material.strength_l_compression < s_l)
             & (s_l < material.strength_l_tension)

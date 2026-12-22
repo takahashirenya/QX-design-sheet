@@ -5,7 +5,7 @@
 
 import argparse
 
-from aircraft import compare_structure
+from aircraft import compare_flight, compare_fuselage, compare_structure
 from aircraft import excel_io as xl
 from aircraft.checks import Check, cells, series
 from aircraft.control_surface import dbox_section, linear_control_ratios
@@ -161,6 +161,8 @@ COMPARISONS = {
     "D-BOX": compare_control_surface,
     "全機計算": compare_aircraft,
     **compare_structure.COMPARISONS,
+    **compare_fuselage.COMPARISONS,
+    **compare_flight.COMPARISONS,
 }
 
 

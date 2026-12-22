@@ -176,6 +176,56 @@ class AircraftResult:
     roll_inverse_time: float  # 1/TR [1/s]
 
 
+@dataclass(frozen=True)
+class CgShiftDerivatives:
+    """重心移動量 δh（平均空力翼弦長で割った値）に関する微係数。"""
+
+    cm: float  # Cmδh [-]
+    cm_alpha: float  # Cmα の変化 [1/deg]
+    cm_q: float  # Cmq の変化 [1/rad]
+    cm_alpha_dot: float  # Cmα̇ の変化 [1/rad]
+    m_alpha: float  # Mα の変化 [1/s^2]
+    m_q: float  # Mq の変化 [1/s]
+    m_alpha_dot: float  # Mα̇ の変化 [1/s]
+    m: float  # Mδh [deg/s^2]
+
+
+def cg_shift_derivatives(aircraft, wing, tail, config, state):
+    """重心を後ろへ動かしたときの、縦の微係数の変化を求める。
+
+    aircraft は evaluate の結果。wing, tail は evaluate の引数と同じ。
+    """
+    tail_ratio = tail.area / wing.area
+    downwash = aircraft.downwash_slope
+    neutral_shift = (
+        config.tail_efficiency
+        * tail_ratio
+        * (tail.lift_slope / wing.lift_slope)
+        * downwash
+    )
+    cm = -aircraft.cl
+    cm_alpha = aircraft.cl_alpha * (neutral_shift - 1.0)
+    cm_q = 2.0 * tail_ratio * tail.lift_slope * _DEG
+    rate = (
+        state.density
+        * state.airspeed
+        * wing.area
+        * wing.mac**2
+        / (4.0 * config.iyy)
+    )
+    static = 2.0 * rate * state.airspeed / wing.mac * _DEG
+    return CgShiftDerivatives(
+        cm=cm,
+        cm_alpha=cm_alpha,
+        cm_q=cm_q,
+        cm_alpha_dot=cm_q * downwash,
+        m_alpha=static * cm_alpha,
+        m_q=rate * cm_q,
+        m_alpha_dot=rate * cm_q * downwash,
+        m=static * cm,
+    )
+
+
 def cowl_drag_coefficient(cdp_coefficients, cd_zero, alpha, airspeed, length, density):
     """カウルの抗力係数（VBA Cowl_Calculation の結果表示分）。
 

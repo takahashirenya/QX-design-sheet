@@ -47,7 +47,7 @@ def sample_forces(
 ):
     """格子点ごとの [V, α, h, Cx, Cz, Cm]。速度、高度、迎角の順に速く変わる。
 
-    既定の格子は29,791点で、線形LLTでも十数分かかる。
+    既定の格子は29,791点で、数分かかる。
     """
     rows = []
     for alpha in alphas:
@@ -80,15 +80,14 @@ def fit_forces(samples, degrees=DEGREES, shift_target=True):
     return ForcePolynomial((solution / scale[:, None]).T, degrees)
 
 
-def plane_text(polynomial, aircraft, wing, config, state, cg_shift_moment):
-    """非線形シミュレータ NLFS の入力ファイル PLANE.txt の内容。
+def plane_rows(polynomial, aircraft, wing, config, state, cg_shift_moment):
+    """非線形シミュレータ NLFS に渡す値を、PLANE.txt の行ごとに並べる。
 
     aircraft: whole_aircraft.evaluate の結果、wing: 主翼の代表値、
     cg_shift_moment: 重心移動量に対する Cm の微係数 Cmδh [-]。
-    1行は、値をタブで区切り、足りない列を0で埋めたもの。
     """
     a, c = aircraft, config
-    rows = [
+    return [
         (state.density, c.gravity),
         (a.mass,),
         (wing.area, wing.span, wing.mac),
@@ -100,6 +99,13 @@ def plane_text(polynomial, aircraft, wing, config, state, cg_shift_moment):
         (a.cm_q, a.cm_alpha_dot, a.cm_elevator, cg_shift_moment),
         (a.yaw_beta, a.yaw_p, a.yaw_r, a.yaw_rudder),
     ]
+
+
+def plane_text(rows):
+    """plane_rows の結果を PLANE.txt の形にする。
+
+    1行は、値をタブで区切り、足りない列を0で埋めたもの。
+    """
     columns = 18
     lines = []
     for row in rows:
