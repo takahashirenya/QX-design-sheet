@@ -11,7 +11,7 @@ import numpy as np
 
 from aircraft.planform import round15
 
-MISREFERENCE = 36  # 3番桁のヤング率が誤って参照しているリブまでの枚数
+MISREFERENCE = 36  # 直す前のブックで、3番桁のヤング率が誤って参照しているリブまでの枚数
 
 
 @dataclass(frozen=True)
@@ -74,15 +74,15 @@ class SparTable:
         return 2.0 * total if number == 0 else total
 
 
-def spar_table(tubes, joints, station, tip_station, density):
+def spar_table(tubes, joints, station, tip_station, density, misreferenced=False):
     """リブ位置 station [m] ごとの桁の寸法・材料・重量を求める。
 
     density は CFRP の密度 [kg/m^3]、tip_station は最も外側のリブの外側の端 [m]。
 
-    Excelに合わせて残した点（いずれも、直すと計算結果が変わる）
-    - 3番桁のヤング率は、参照先のずれにより、36枚内側のリブの外径短半軸の数値を
-      [GPa] とみなした値になる。翼端のリブは0になる。
-    - 3番桁の破断合応力に、2番桁の値を使う。
+    misreferenced は、直す前の移植元ブックと比べるときだけ True にする。3番桁の
+    ヤング率が、36枚内側のリブの外径短半軸の数値を [GPa] とみなした値になる。
+
+    Excelに合わせて残した点: 3番桁の破断合応力に、2番桁の値を使う。
     """
     x = np.array([round15(value) for value in station])
     start, end = joints.start, joints.end
@@ -123,8 +123,9 @@ def spar_table(tubes, joints, station, tip_station, density):
     shear = np.where(beyond, 0.0, shear)
 
     radius_a = np.nanmax(outer_a, axis=0) / 2.0
-    third = np.flatnonzero((number == 3) & ~joint)
-    young[third] = radius_a[third - MISREFERENCE]
+    if misreferenced:
+        third = np.flatnonzero((number == 3) & ~joint)
+        young[third] = radius_a[third - MISREFERENCE]
     young = np.where(beyond, 0.0, young)
 
     widths = np.diff(np.append(x, tip_station))

@@ -1,5 +1,7 @@
 """平面形・桁・重量の計算を、Excelの保存値と比べる。"""
 
+import math
+
 from aircraft import excel_io as xl
 from aircraft import excel_structure as xs
 from aircraft.checks import Check, cells, series
@@ -48,7 +50,11 @@ def wing_spars(book):
     tubes, joints, density = xs.read_spar_tubes(book)
     ribs = xs.read_rib_geometry(book, xl.WING)
     tip = ribs.station[-1] + ribs.station_width[-1]
-    return ribs, joints, spar_table(tubes, joints, ribs.station, tip, density)
+    # 移植元の原本では、3番桁のヤング率の参照がずれている。直したブックでは積層構成の値になる
+    outermost = book.column(xl.SPAR, xs.SPAR_COLUMNS["young_modulus"], len(ribs.station))[-2]
+    misreferenced = not math.isclose(outermost, tubes[3].young_modulus, rel_tol=1e-9)
+    table = spar_table(tubes, joints, ribs.station, tip, density, misreferenced)
+    return ribs, joints, table
 
 
 def compare_spar(book):

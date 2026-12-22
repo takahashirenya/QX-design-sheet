@@ -48,3 +48,17 @@ def test_find_airfoil_ignores_spaces_and_extension(tmp_path):
     assert find("　QX　 01.DAT ").name == "QX 01.dat"
     assert find("local").name == "local.txt"
     assert find("none") is None and find(None) is None
+
+
+def test_repository_workbook_totals_and_spar_modulus(workbook):
+    """重量の集計と、3番桁のヤング率の参照先（どちらも参照がずれていた）。"""
+    weight = workbook.sheets["重量推算（慣性モーメント）"]
+    masses = [weight.range(f"{column}18").value for column in "MNOPQ"]
+    assert weight.range("L4").value == pytest.approx(sum(masses))
+    wing_inertia = weight.range("M22").value
+    assert weight.range("L8").value == pytest.approx(
+        wing_inertia + masses[0] * weight.range("M21").value ** 2
+    )
+    spar = workbook.sheets["主翼(桁)"]
+    assert spar.range("P104").value == pytest.approx(spar.range("G10").value)
+    assert spar.range("P131").value == pytest.approx(spar.range("G10").value)
