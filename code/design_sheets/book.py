@@ -22,28 +22,38 @@ LINE = Side(style="thin")
 BORDER = Border(left=LINE, right=LINE, top=LINE, bottom=LINE)
 NUMBER_FORMAT = r"0.000_ ;[Red]\-0.000\ "
 # 桁の大きい値と小さい値がある表は、有効桁数で表示する
-WIDE_FORMAT = "0.0000E+00"
+WIDE_FORMAT = "0.000E+00"
 WIDE_UNITS = ("mm^4", "mm^3", "1/deg", "1/rad")
 COUNT_FORMAT = "0"
 COUNT_UNITS = ("枚", "個", "か所", "桁", "点おき", "1/区間")
+COUNT_KEYS = (
+    "chord_div",
+    "chord_panels",
+    "divisions",
+    "number",
+    "pieces_along",
+    "pieces_around",
+)
 CHART_SIZE = (16.0, 8.5)  # [cm]
 
 
 def _number_format(item):
     if item.unit in WIDE_UNITS:
         return WIDE_FORMAT
-    if item.unit in COUNT_UNITS or item.key in ("chord_div", "divisions", "number"):
+    if item.unit in COUNT_UNITS or item.key in COUNT_KEYS:
         return COUNT_FORMAT
     return NUMBER_FORMAT
 
 
-def _put(sheet, row, column, value=None, fill=None, number_format=None, center=False):
+def _put(
+    sheet, row, column, value=None, fill=None, number_format=None, center=False, wrap=False
+):
     cell = sheet.cell(row, column)
     cell.value = value
     cell.font = Font(name=FONT, size=11)
     cell.border = BORDER
     cell.alignment = Alignment(
-        horizontal="center" if center else None, vertical="center", wrap_text=center
+        horizontal="center" if center else None, vertical="center", wrap_text=wrap
     )
     if fill:
         cell.fill = fill
@@ -87,7 +97,7 @@ def _add_grid(sheet, grid, rows):
         column = grid.column + j
         symbol = item.symbol if item.symbol not in ("", "-") else ""
         label = f"{item.label}\n{symbol}" if symbol else item.label
-        _put(sheet, grid.row + 1, column, label, HEADER_FILL, center=True)
+        _put(sheet, grid.row + 1, column, label, HEADER_FILL, center=True, wrap=True)
         _put(sheet, grid.row + 2, column, item.unit, HEADER_FILL, center=True)
         for i in range(grid.rows):
             value = None
@@ -137,14 +147,20 @@ def _add_chart(sheet, page, chart):
     sheet.add_chart(picture, f"{get_column_letter(chart.column)}{chart.row}")
 
 
+def _grid_width(item):
+    if item.key == "folder":
+        return 70.0
+    return max(18.0 if item.text else 12.0, min(26.0, 2.3 * len(item.label)))
+
+
 def _column_widths(sheet, page):
     """列の幅。同じ列に縦の表と横の表があるときは、広いほうに合わせる。"""
     widths = {1: 3.0}
     for block in page.blocks:
         if isinstance(block, Form):
-            sizes = (28.0, 9.0, 13.0, 11.0)
+            sizes = (30.0, 11.0, 14.0, 14.0)
         else:
-            sizes = [max(12.0, min(18.0, 2.0 * len(i.label))) for i in block.items]
+            sizes = [_grid_width(item) for item in block.items]
         for i, size in enumerate(sizes):
             column = block.column + i
             widths[column] = max(widths.get(column, 0.0), size)

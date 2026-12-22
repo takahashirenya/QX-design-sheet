@@ -238,7 +238,7 @@ def _trim(book, by_height):
         for height, line in points.items()
         for point in line
     ]
-    pages.ANALYSIS.write(book, "trim", rows)
+    pages.ANALYSIS.write(book, "trim_by_height" if by_height else "trim", rows)
     return points, settings
 
 

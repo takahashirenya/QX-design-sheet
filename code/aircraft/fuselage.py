@@ -223,23 +223,21 @@ class TubeStrength:
 
 
 def _strength_ratio(material, stress):
+    """材料強度/応力（どちらも絶対値）。応力が0の向きは無限大とする。"""
     s_l, s_t, s_lt = stress
+    strength = np.array(
+        [
+            np.where(
+                s_l > 0.0, material.strength_l_tension, material.strength_l_compression
+            ),
+            np.where(
+                s_t > 0.0, material.strength_t_tension, material.strength_t_compression
+            ),
+            np.full(np.shape(s_lt), material.strength_shear),
+        ]
+    )
     with np.errstate(divide="ignore"):
-        return np.array(
-            [
-                np.where(
-                    s_l > 0.0,
-                    material.strength_l_tension / s_l,
-                    material.strength_l_compression / s_l,
-                ),
-                np.where(
-                    s_t > 0.0,
-                    material.strength_t_tension / s_t,
-                    material.strength_t_compression / s_t,
-                ),
-                material.strength_shear / np.abs(s_lt),
-            ]
-        )
+        return np.abs(strength) / np.abs(stress)
 
 
 def _ply_result(material, angles, stiffness, strain, counted):

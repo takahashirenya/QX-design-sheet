@@ -336,11 +336,12 @@ ANALYSIS = Page(
             2,
         ),
         Grid("plane", "全機の迎角解析", _POLAR, 6, 7, 61, output=True),
-        Grid("trim", "つり合い飛行のポーラー", _TRIM, 6, 15, 260, output=True),
+        Grid("trim", "つり合い飛行のポーラー", _TRIM, 6, 15, 61, output=True),
         Grid("ground", "地面効果", _GROUND, 6, 27, 40, output=True),
         Grid("tail", "水平尾翼の迎角解析", _POLAR, 6, 34, 61, output=True),
         Grid("fin", "垂直尾翼の横滑り角解析", _POLAR, 6, 42, 61, output=True),
         Grid("wing_beta", "主翼の横滑り角解析", _POLAR, 6, 50, 61, output=True),
+        Grid("trim_by_height", "高度別のポーラー", _TRIM, 6, 58, 610, output=True),
     ),
     buttons=(
         Button("迎角解析", "run_plane_sweep", 2, 7),
