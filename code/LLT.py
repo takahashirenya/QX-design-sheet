@@ -176,7 +176,8 @@ def read_from_excel(
     State = {
         "Vair": float(Vair),
         "rho": float(environment.range("D4").value),
-        "mu": float(environment.range("D6").value),
+        # Re = V*c/ν なので動粘性係数 ν [m^2/s]（D7）を使う。D6 は粘性係数 μ [N・s/m^2]
+        "mu": float(environment.range("D7").value),
         "alpha": float(alpha),
         "beta": 0.0,
         "p": 0.0,
@@ -354,7 +355,7 @@ def vlm_wing(Wing, state, excel_data, output_circulation_position, smooth_circ=F
     Cm_coef = excel_data["Cm_coef"]
 
     max_iterations = 200
-    tol = 1e-4  # 収束判定: 相対変化率 < 1e-4
+    tol = 1e-5  # 収束判定: 揚力の相対変化率（ExcelのVBAと同じ値）
 
     Lift_hist = np.zeros(max_iterations)
     Dind_hist = np.zeros(max_iterations)
@@ -517,7 +518,7 @@ def vlm_wing(Wing, state, excel_data, output_circulation_position, smooth_circ=F
         Lift_hist, Dind_hist, circulation = calculation_force(
             Wing,
             state,
-            iteration=iteration,
+            iteration=iteration - 1,  # 履歴配列は0始まり
             Lift=Lift_hist,
             Induced_Drag=Dind_hist,
             cp=cp,
