@@ -12,7 +12,7 @@ from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.worksheet.properties import PageSetupProperties
 
 from design_sheets.layout import Form, Grid
-from design_sheets.pages import PAGES
+from design_sheets.pages import DRAWING, DRAWING_PARTS, PAGES
 
 FONT = "游ゴシック"
 HEADER_FILL = PatternFill("solid", start_color="E8E8E8")
@@ -195,9 +195,13 @@ def add_page(workbook, page, initial):
 
 
 def make_workbook(initial=None):
-    """すべての計算シートを入れたブックを作る。initial は {シート名: 初期値}。"""
+    """すべての計算シートを入れたブックを作る。initial は {シート名: 初期値}。
+
+    三面図の部品表は、initial になければひな形の行を入れる。
+    """
+    initial = {DRAWING.name: {"parts": list(DRAWING_PARTS)}, **(initial or {})}
     workbook = Workbook()
     workbook.remove(workbook.active)
     for page in PAGES:
-        add_page(workbook, page, (initial or {}).get(page.name, {}))
+        add_page(workbook, page, initial.get(page.name, {}))
     return workbook
