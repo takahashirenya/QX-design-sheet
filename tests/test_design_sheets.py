@@ -22,7 +22,7 @@ BUTTONS = [button for page in pages.PAGES for button in page.buttons]
 
 
 def _open(tmp_path, monkeypatch, initial):
-    """リポジトリのブックに計算シートを足したもの。出力は tmp_path に入る。"""
+    """リポジトリのブックの計算シートを、指定した初期値のものに置き換えたもの。出力は tmp_path に入る。"""
     shutil.copytree(ROOT / "Airfoil", tmp_path / "Airfoil")
     book = FakeBook(ROOT / "QX-26.xlsm")
     book.fullname = str(tmp_path / "QX-26.xlsm")
@@ -60,11 +60,6 @@ def test_tables_do_not_overlap(page):
 def test_every_button_has_a_function():
     for button in BUTTONS:
         assert callable(getattr(actions, button.function))
-
-
-def test_page_names_are_new_to_the_workbook():
-    names = FakeBook(ROOT / "QX-26.xlsm").book.sheetnames
-    assert not set(names) & {page.name for page in pages.PAGES}
 
 
 def test_blank_inputs_are_reported_on_screen(empty_workbook):
