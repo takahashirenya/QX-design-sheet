@@ -62,7 +62,6 @@ from aircraft.prepreg import (
     write_cut_sheets,
 )
 from aircraft.tail_surface import solve_horizontal_tail, solve_vertical_tail
-from aircraft.weight import MassProperties, combine
 from aircraft.whole_aircraft import cg_shift_derivatives, evaluate
 from design_sheets import model, pages
 from design_sheets.drawing_data import FIXED_FIGURES, three_view_data
@@ -297,60 +296,61 @@ def export_plane_file(book):
     return f"保存しました: {path}"
 
 
-# ---------------------------------------------------------------- 重心・慣性
-
-
-@button
-def run_mass_properties(book):
-    table = pages.MASS.read(book, "parts")
-    names = list(MassProperties.__dataclass_fields__)
-    rows = zip(*(table[name] for name in names))
-    pages.MASS.write(book, "total", combine([MassProperties(*row) for row in rows]))
+# ---------------------------------------------------------------- 重量推算
 
 
 @button
 def copy_mass_properties(book):
-    """重心・慣性シートの結果を、全機計算の入力に写す。機体とパイロットの重量は変えない。"""
-    total = pages.MASS.read(book, "total")
+    """重量推算シートの結果を、全機計算の入力に写す。機体とパイロットの重量は変えない。"""
+    total = model.load_mass_properties(book)
     mass = pages.AIRCRAFT.block("mass")
     sheet = pages.AIRCRAFT.sheet(book)
     values = sheet.range(
         (mass.first_row, mass.column + 2), (mass.last_row, mass.column + 2)
     ).value
     current = {item.key: value for item, value in zip(mass.items, values)}
-    current.update({k: total[k] for k in ("ixx", "iyy", "izz", "ixz")})
-    current["cg_height"] = total["z"]
+    current.update({k: getattr(total, k) for k in ("ixx", "iyy", "izz", "ixz")})
+    current["cg_height"] = total.z
     mass.write(sheet, current)
     weights = [current[k] for k in ("airframe_mass", "pilot_mass")]
-    if None not in weights and abs(sum(weights) - total["mass"]) > 0.01:
+    if None not in weights and abs(sum(weights) - total.mass) > 0.01:
         return (
-            f"重心の高さと慣性モーメントを写しました。部品の合計は {total['mass']:.3f} kg、"
+            f"重心の高さと慣性モーメントを写しました。部品の合計は {total.mass:.3f} kg、"
             f"機体とパイロットの合計は {sum(weights):.3f} kg で、一致していません。"
         )
     return "重心の高さと慣性モーメントを写しました。"
 
 
-# ---------------------------------------------------------------- 積層構成
+# ---------------------------------------------------------------- 桁の積層構成
+
+
+def _active_spar(book):
+    """ボタンを押したシートの (桁の名前, ページ)。桁のボタンは、どの桁でも同じ関数を呼ぶ。"""
+    active = book.sheets.active.name
+    for name, page in pages.SPARS.items():
+        if page.name == active:
+            return name, page
+    raise InputError(f"桁のシートで実行してください（いまのシートは {active}）")
 
 
 @button
-def run_laminates(book):
-    rows = []
-    for name, laminate in model.load_laminates(book).items():
-        material, angles = laminate.material, laminate.angles
-        stiffness = laminate_stiffness(material, angles)
-        strength = compressive_strength(material, angles, laminate.digits)
-        rows.append(
-            {
-                "name": name,
-                "count": len(angles),
-                "thickness": 1.0e3 * stiffness.thickness,
-                "ex": stiffness.ex,
-                "gxy": stiffness.gxy,
-                "strength": 1.0e-3 * strength,
-            }
-        )
-    pages.LAMINATE.write(book, "result", rows)
+def run_laminate(book):
+    name, page = _active_spar(book)
+    laminate = model.load_laminate(book, name)
+    material, angles = laminate.material, laminate.angles
+    stiffness = laminate_stiffness(material, angles)
+    strength = compressive_strength(material, angles, laminate.digits)
+    page.write(
+        book,
+        "result",
+        {
+            "count": len(angles),
+            "thickness": 1.0e3 * stiffness.thickness,
+            "ex": stiffness.ex,
+            "gxy": stiffness.gxy,
+            "strength": 1.0e-3 * strength,
+        },
+    )
 
 
 # ---------------------------------------------------------------- 胴体
@@ -363,10 +363,9 @@ def _fuselage(book):
     table = pages.FUSELAGE.read(book, "tubes")
     if len(table["name"]) != 4:
         raise InputError("胴体構造の部材は、横桁・上桁・胴接・胴体桁の4つを入れてください")
-    laminates = model.load_laminates(book)
     tubes = []
     for i, name in enumerate(table["laminate"]):
-        laminate = model.find_laminate(laminates, name)
+        laminate = model.load_laminate(book, name)
         stiffness = laminate_stiffness(laminate.material, laminate.angles)
         sizes = {
             k: table[k][i]
@@ -399,9 +398,8 @@ def run_fuselage(book):
 @button
 def run_fuselage_strength(book):
     names = pages.FUSELAGE.read(book, "tubes")["laminate"]
-    laminates = model.load_laminates(book)
-    body = model.find_laminate(laminates, names[3])
-    tee = model.find_laminate(laminates, names[1])
+    body = model.load_laminate(book, names[3])
+    tee = model.load_laminate(book, names[1])
     end = pages.FUSELAGE.read(book, "end")
     end["counted"] = None if end["counted"] is None else int(end["counted"])
     result = fuselage_bending_strength(body.material, body.angles, **end)
@@ -471,9 +469,9 @@ def run_cowl(book):
 # ---------------------------------------------------------------- マンドレル
 
 
-def _mandrel_tables(book):
-    t = pages.MANDREL.read(book, "taper")
-    e = pages.MANDREL.read(book, "ends")
+def _mandrel_tables(book, page):
+    t = page.read(book, "taper")
+    e = page.read(book, "ends")
     taper = MandrelTaper(
         positions=(t["x1"], t["x2"]),
         radii=(
@@ -489,7 +487,7 @@ def _mandrel_tables(book):
     stations = ends.stations()
     tables = {}
     for key in ("hot_wire", "bow"):
-        size = pages.MANDREL.read(book, key)
+        size = page.read(book, key)
         step = size["length"] - size["tenon"]
         if step <= 0.0:
             raise InputError("マンドレル長さは、ほぞ長さより長くしてください")
@@ -502,40 +500,44 @@ def _mandrel_tables(book):
 
 @button
 def run_mandrel(book):
-    taper, stations, tables = _mandrel_tables(book)
+    _, page = _active_spar(book)
+    taper, stations, tables = _mandrel_tables(book, page)
     names = ("型の太端", "積層の太端", "桁の太端", "桁の細端", "積層の細端", "型の細端")
     rows = [
         {"name": name, "x": x, "vertical": radius[0], "horizontal": radius[1]}
         for name, x, radius in zip(names, stations, taper.radius(stations))
     ]
-    pages.MANDREL.write(book, "stations", rows)
+    page.write(book, "stations", rows)
     for key, table in tables.items():
-        block = pages.MANDREL.block(f"{key}_table")
+        block = page.block(f"{key}_table")
         values = np.column_stack([table.start, table.end, table.thick, table.thin])
         rows = [dict(zip((i.key for i in block.items), row)) for row in values]
-        pages.MANDREL.write(book, block.key, rows)
+        page.write(book, block.key, rows)
 
 
 @button
 def export_mandrel(book):
-    *_, tables = _mandrel_tables(book)
-    names = pages.MANDREL.read(book, "name")
-    folder = _output_folder(book, f"マンドレル_{names['spar']}")
+    spar, page = _active_spar(book)
+    *_, tables = _mandrel_tables(book, page)
+    project = model.load_project_name(book)
+    folder = _output_folder(book, f"マンドレル_{spar}")
     for key, label, separator in (("hot_wire", "NC熱線", "-"), ("bow", "弓熱線", "")):
         target = folder / label
         target.mkdir()
-        write_mandrel_csv(
-            tables[key], names["project"], names["spar"], target, separator
-        )
+        write_mandrel_csv(tables[key], project, spar, target, separator)
     return f"保存しました: {folder}"
 
 
 # ---------------------------------------------------------------- プリプレグ
 
 
-def _prepreg(book):
-    v = pages.PREPREG.read(book, "input")
-    table = pages.PREPREG.read(book, "plies")
+def _prepreg(book, page):
+    v = page.read(book, "cut")
+    table = page.read(book, "plies")
+    if None in table["pieces_around"]:
+        row = table["pieces_around"].index(None) + 1
+        raise InputError(f"{page.name} の「積層」の {row} 行目の 周方向の分割数 が空欄です")
+    thickness = page.read(book, "material")["thickness"]
     mandrel = SparMandrel(
         v["length"], (v["root_minor"], v["root_major"]), (v["tip_minor"], v["tip_major"])
     )
@@ -544,22 +546,24 @@ def _prepreg(book):
         for angle, kind, around, along in zip(*table.values())
     ]
     settings = CutSettings(v["overlap_axial"], v["overlap_around"], v["sheet_width"])
-    return v["spar"], mandrel, plies, settings, ply_widths(
-        mandrel, plies, v["thickness"], settings
+    return mandrel, plies, settings, ply_widths(
+        mandrel, plies, thickness, settings
     )
 
 
 @button
 def run_prepreg(book):
-    *_, widths = _prepreg(book)
+    _, page = _active_spar(book)
+    *_, widths = _prepreg(book, page)
     columns = asdict(widths)
     rows = [dict(zip(columns, row)) for row in zip(*columns.values())]
-    pages.PREPREG.write(book, "widths", rows)
+    page.write(book, "widths", rows)
 
 
 @button
 def export_prepreg(book):
-    spar, mandrel, plies, settings, widths = _prepreg(book)
+    spar, page = _active_spar(book)
+    mandrel, plies, settings, widths = _prepreg(book, page)
     folder = _output_folder(book, f"プリプレグ_{spar}")
     write_cut_sheets(cut_lines(mandrel, plies, widths, settings), folder)
     return f"保存しました: {folder}"

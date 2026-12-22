@@ -141,27 +141,29 @@ _MODES = (
 )
 
 AIRCRAFT = Page(
-    "全機計算",
+    "全機諸元",
     "全機計算",
     notes=(
         "主翼は「主翼(平面形結果)」、尾翼は「尾翼(平面形)」、空気の状態は「パラメーター」の値を使います。",
+        "機速、尾翼形式、カウル全長は、ほかの欄の値を数式で参照しています。",
         "青いセルは計算結果です。オレンジのセルを変えたら、もう一度ボタンを押してください。",
     ),
     blocks=(
-        Form("state", "飛行条件", _STATE, 6, 2),
-        Form("mass", "重量と重心", _MASS, 20, 2),
-        Form("others", "その他", _OTHERS, 32, 2),
-        Form("tail", "尾翼の配置", _TAIL_LAYOUT, 6, 7),
-        Form("body", "カウルと胴体", _BODY, 20, 7),
-        Form("coefficients", "全機の諸元と係数", _COEFFICIENTS, 6, 12, output=True),
-        Form("longitudinal", "縦の微係数", _LONGITUDINAL, 6, 17, output=True),
-        Form("modes", "運動モード", _MODES, 26, 17, output=True),
-        Form("lateral", "横・方向の微係数", _LATERAL, 6, 22, output=True),
+        Form("state", "飛行条件", _STATE, 33, 2),
+        Form("mass", "重量と重心", _MASS, 47, 2),
+        Form("others", "その他", _OTHERS, 59, 2),
+        Form("tail", "尾翼の配置", _TAIL_LAYOUT, 33, 7),
+        Form("body", "カウルと胴体", _BODY, 47, 7),
+        Form("coefficients", "全機の諸元と係数", _COEFFICIENTS, 33, 12, output=True),
+        Form("longitudinal", "縦の微係数", _LONGITUDINAL, 33, 17, output=True),
+        Form("modes", "運動モード", _MODES, 53, 17, output=True),
+        Form("lateral", "横・方向の微係数", _LATERAL, 33, 22, output=True),
     ),
     buttons=(
-        Button("全機計算", "run_aircraft", 2, 7),
-        Button("重心・慣性を取り込む", "copy_mass_properties", 2, 9),
+        Button("全機計算", "run_aircraft", 29, 7),
+        Button("重量推算を取り込む", "copy_mass_properties", 29, 9),
     ),
+    title_row=29,
 )
 
 # ---------------------------------------------------------------- 尾翼
@@ -216,7 +218,7 @@ TAIL = Page(
     "尾翼の平面形と空力",
     notes=(
         "位置は、水平尾翼は中心から、垂直尾翼は下端から測ります。翼型は「水平尾翼翼型」「垂直尾翼翼型」の係数を使います。",
-        "飛行条件と取り付け角は「全機計算」の値を使います。",
+        "飛行条件と取り付け角は「全機諸元」の値を使います。",
     ),
     blocks=(
         Form("tail", "水平尾翼", _SURFACE, 6, 2),
@@ -276,7 +278,7 @@ ANALYSIS = Page(
     "全機解析",
     "全機解析",
     notes=(
-        "「全機計算」の飛行条件をもとに、角度や高度を変えて繰り返し計算します。",
+        "「全機諸元」の飛行条件をもとに、角度や高度を変えて繰り返し計算します。",
         "シミュレータ用の出力は Outputs フォルダに保存します。NLFS用は約3万条件を計算するため、1〜数分かかります。",
     ),
     blocks=(
@@ -360,37 +362,7 @@ ANALYSIS = Page(
     ),
 )
 
-# ---------------------------------------------------------------- 重心・慣性
-
-_PART = (
-    Item("name", "部品", text=True),
-    Item("mass", "重量", "M", "kg"),
-    Item("x", "重心位置（後方）", "Xcg", "m"),
-    Item("y", "重心位置（右）", "Ycg", "m"),
-    Item("z", "重心位置（上方）", "Zcg", "m"),
-    Item("ixx", "慣性モーメント", "Ixx", "kg・m^2"),
-    Item("iyy", "慣性モーメント", "Iyy", "kg・m^2"),
-    Item("izz", "慣性モーメント", "Izz", "kg・m^2"),
-    Item("ixy", "慣性乗積", "Ixy", "kg・m^2"),
-    Item("iyz", "慣性乗積", "Iyz", "kg・m^2"),
-    Item("ixz", "慣性乗積", "Ixz", "kg・m^2"),
-)
-
-MASS = Page(
-    "重心・慣性",
-    "全機の重心と慣性モーメント",
-    notes=(
-        "部品ごとの重量・重心と、その部品の重心まわりの慣性モーメントから、機体全体の値を求めます。",
-        "原点は主翼の桁の中心です。パイロットも1つの部品として入れてください。",
-    ),
-    blocks=(
-        Grid("parts", "部品", _PART, 6, 2, 30),
-        Form("total", "全機", _PART[1:], 6, 14, output=True),
-    ),
-    buttons=(Button("重心・慣性計算", "run_mass_properties", 2, 7),),
-)
-
-# ---------------------------------------------------------------- 積層構成
+# ---------------------------------------------------------------- 桁（積層構成・型紙・マンドレル）
 
 _MATERIAL = (
     Item("e_l", "ヤング率（繊維方向）", "EL", "GPa"),
@@ -406,59 +378,188 @@ _MATERIAL = (
     Item("thickness", "1枚の厚さ", "t", "mm"),
 )
 
-LAMINATE = Page(
-    "積層構成",
-    "積層構成と桁の強度",
-    notes=(
-        "1行が1本の桁です。積層角は桁の軸方向から測り、内側の層から順に入れます。圧縮強度は負の値で入れます。",
-        "破断合応力は、軸方向に圧縮したとき、どの層も壊れない最大の値です。",
-    ),
-    blocks=(
-        Grid(
-            "result",
-            "結果",
+_RADII = (
+    Item("x1", "基準1の位置", "x", "mm"),
+    Item("vertical1", "基準1の太さ（縦軸）", "-", "mm"),
+    Item("horizontal1", "基準1の太さ（横軸）", "-", "mm"),
+    Item("x2", "基準2の位置", "x", "mm"),
+    Item("vertical2", "基準2の太さ（縦軸）", "-", "mm"),
+    Item("horizontal2", "基準2の太さ（横軸）", "-", "mm"),
+)
+_MANDREL_ROW = (
+    Item("start", "太端の位置", "x", "mm"),
+    Item("end", "細端の位置", "x", "mm"),
+    Item("thick_vertical", "太端（縦軸）", "-", "mm"),
+    Item("thick_horizontal", "太端（横軸）", "-", "mm"),
+    Item("thin_vertical", "細端（縦軸）", "-", "mm"),
+    Item("thin_horizontal", "細端（横軸）", "-", "mm"),
+)
+
+
+
+def _spar_page(name):
+    """桁1本分の、積層構成・プリプレグの型紙・マンドレル。"""
+    return Page(
+        name,
+        f"{name}の積層構成・型紙・マンドレル",
+        notes=(
+            "積層は内側の層から順に入れます。積層角は桁の軸方向から測ります。種類は、上下面だけの補強層が「オビ」、全周の層が「全周」です。圧縮強度は負の値で入れます。",
+            "破断合応力は、軸方向に圧縮したとき、どの層も壊れない最大の値です。切り出し線は、積層角ごとに1ファイルずつ Outputs フォルダに保存します（単位 mm）。",
+        ),
+        sections=(
             (
-                Item("name", "部材", text=True),
-                Item("count", "積層数", "n", "枚"),
-                Item("thickness", "全体の厚さ", "t", "mm"),
-                Item("ex", "相当弾性係数", "Ex", "GPa"),
-                Item("gxy", "相当せん断弾性係数", "Gxy", "GPa"),
-                Item("strength", "破断合応力", "Nx", "N/mm"),
+                42,
+                "マンドレル",
+                "位置は0番桁の中心から測ります。太さは、桁の内径として書かれた値を入れます。CSVは、楕円を切るGコード作成ツールの形式で Outputs フォルダに保存します。",
             ),
-            6,
+        ),
+        blocks=(
+            Form(
+                "material",
+                "材料",
+                (
+                    *_MATERIAL,
+                    Item("digits", "強度計算の有効桁数", "-", "桁", default=5),
+                ),
+                6,
+                2,
+            ),
+            Form(
+                "result",
+                "積層の結果",
+                (
+                    Item("count", "積層数", "n", "枚"),
+                    Item("thickness", "全体の厚さ", "t", "mm"),
+                    Item("ex", "相当弾性係数", "Ex", "GPa"),
+                    Item("gxy", "相当せん断弾性係数", "Gxy", "GPa"),
+                    Item("strength", "破断合応力", "Nx", "N/mm"),
+                ),
+                22,
+                2,
+                output=True,
+            ),
+            Form(
+                "cut",
+                "型紙の寸法",
+                (
+                    Item("length", "桁の長さ", "L", "mm"),
+                    Item("root_minor", "根元の半径（短半軸）", "a", "mm"),
+                    Item("root_major", "根元の半径（長半軸）", "b", "mm"),
+                    Item("tip_minor", "先の半径（短半軸）", "a", "mm"),
+                    Item("tip_major", "先の半径（長半軸）", "b", "mm"),
+                    Item("overlap_axial", "重ねしろ（軸方向）", "-", "mm", default=10.0),
+                    Item("overlap_around", "重ねしろ（周方向）", "-", "mm", default=10.0),
+                    Item("sheet_width", "シート幅", "-", "mm", default=1000.0),
+                ),
+                30,
+                2,
+            ),
+            Grid(
+                "plies",
+                "積層",
+                (
+                    Item("angle", "積層角", "θ", "deg"),
+                    Item("kind", "種類", choices=("全周", "オビ")),
+                    Item("pieces_around", "周方向の分割数", "-", "-", optional=True),
+                    Item(
+                        "pieces_along",
+                        "軸方向の分割数（空欄なら自動）",
+                        "-",
+                        "-",
+                        optional=True,
+                    ),
+                ),
+                6,
+                7,
+                PLIES,
+            ),
+            Grid(
+                "widths",
+                "型紙の周長と幅",
+                (
+                    Item("perimeter_root", "根元の周長", "-", "mm"),
+                    Item("perimeter_tip", "先の周長", "-", "mm"),
+                    Item("width_root", "根元の幅", "-", "mm"),
+                    Item("width_tip", "先の幅", "-", "mm"),
+                ),
+                6,
+                12,
+                PLIES,
+                output=True,
+            ),
+        Form("taper", "太さの基準", _RADII, 44, 2),
+        Form(
+            "ends",
+            "桁の両端",
+            (
+                Item("thick", "桁の太端", "x", "mm"),
+                Item("thin", "桁の細端", "x", "mm"),
+                Item("trim_thick", "切り落とし（太端）", "-", "mm"),
+                Item("trim_thin", "切り落とし（細端）", "-", "mm"),
+                Item("margin_thick", "マンドレル余裕（太端）", "-", "mm", default=125.0),
+                Item("margin_thin", "マンドレル余裕（細端）", "-", "mm", default=125.0),
+            ),
+            54,
             2,
-            12,
+        ),
+        Form(
+            "hot_wire",
+            "NC熱線",
+            (
+                Item("length", "マンドレル長さ", "-", "mm", default=750.0),
+                Item("tenon", "ほぞ長さ", "-", "mm", default=0.0),
+            ),
+            64,
+            2,
+        ),
+        Form(
+            "bow",
+            "弓熱線",
+            (
+                Item("length", "マンドレル長さ", "-", "mm", default=450.0),
+                Item("tenon", "ほぞ長さ", "-", "mm", default=40.0),
+            ),
+            70,
+            2,
+        ),
+        Grid(
+            "stations",
+            "端の位置と太さ",
+            (
+                Item("name", "場所", text=True),
+                Item("x", "位置", "x", "mm"),
+                Item("vertical", "縦軸", "-", "mm"),
+                Item("horizontal", "横軸", "-", "mm"),
+            ),
+            44,
+            7,
+            6,
             output=True,
         ),
-        Grid(
-            "material",
-            "材料",
-            (
-                Item("name", "部材", text=True),
-                *_MATERIAL,
-                Item("digits", "強度計算の有効桁数", "-", "桁", default=5),
-            ),
-            6,
-            9,
-            12,
+        Grid("hot_wire_table", "NC熱線用", _MANDREL_ROW, 44, 12, 30, output=True),
+        Grid("bow_table", "弓熱線用", _MANDREL_ROW, 44, 19, 30, output=True),
         ),
-        Grid(
-            "plies",
-            "積層角",
-            (
-                Item("name", "部材", text=True),
-                *(
-                    Item(f"ply{i}", f"{i}層目", "θ", "deg", optional=True)
-                    for i in range(1, PLIES + 1)
-                ),
-            ),
-            24,
-            2,
-            12,
+        buttons=(
+            Button("積層計算", "run_laminate", 2, 7),
+            Button("型紙の幅の計算", "run_prepreg", 2, 9),
+            Button("切り出し線の出力", "export_prepreg", 2, 12),
+            Button("マンドレル計算", "run_mandrel", 42, 7),
+            Button("マンドレルCSV出力", "export_mandrel", 42, 9),
         ),
-    ),
-    buttons=(Button("積層計算", "run_laminates", 2, 5),),
-)
+    )
+
+
+# 桁の名前と、その桁のページ
+SPARS = {
+    "0番": _spar_page("0番桁"),
+    "1番": _spar_page("1番桁"),
+    "2番": _spar_page("2番桁"),
+    "3番": _spar_page("3番桁"),
+    "水平尾翼": _spar_page("水平尾翼桁"),
+    "垂直尾翼": _spar_page("垂直尾翼桁"),
+    "胴接": _spar_page("胴接"),
+    "胴体": _spar_page("胴体桁"),
+}
 
 # ---------------------------------------------------------------- 胴体
 
@@ -470,7 +571,7 @@ _POINT = (
 )
 _TUBE = (
     Item("name", "部材", text=True),
-    Item("laminate", "積層構成", text=True),
+    Item("laminate", "積層構成", choices=tuple(SPARS)),
     Item("inner_major", "前端の内径（長軸）", "2bi", "mm"),
     Item("axis_ratio", "短軸/長軸", "-", "-", default=1.0),
     Item("taper", "テーパー比", "λ", "mm/m"),
@@ -661,165 +762,6 @@ COWL = Page(
     ),
 )
 
-# ---------------------------------------------------------------- マンドレル
-
-_RADII = (
-    Item("x1", "基準1の位置", "x", "mm"),
-    Item("vertical1", "基準1の太さ（縦軸）", "-", "mm"),
-    Item("horizontal1", "基準1の太さ（横軸）", "-", "mm"),
-    Item("x2", "基準2の位置", "x", "mm"),
-    Item("vertical2", "基準2の太さ（縦軸）", "-", "mm"),
-    Item("horizontal2", "基準2の太さ（横軸）", "-", "mm"),
-)
-_MANDREL_ROW = (
-    Item("start", "太端の位置", "x", "mm"),
-    Item("end", "細端の位置", "x", "mm"),
-    Item("thick_vertical", "太端（縦軸）", "-", "mm"),
-    Item("thick_horizontal", "太端（横軸）", "-", "mm"),
-    Item("thin_vertical", "細端（縦軸）", "-", "mm"),
-    Item("thin_horizontal", "細端（横軸）", "-", "mm"),
-)
-
-MANDREL = Page(
-    "マンドレル",
-    "マンドレルの寸法",
-    notes=(
-        "位置は0番桁の中心から測ります。太さは、移植元のシートと同じ値（内径として書かれた数値）を入れます。",
-        "CSVは、楕円を切るGコード作成ツールの形式で Outputs フォルダに保存します。",
-    ),
-    blocks=(
-        Form(
-            "name",
-            "名前",
-            (
-                Item("project", "機体名", text=True, default="QX-26"),
-                Item("spar", "桁名", text=True, default="胴体"),
-            ),
-            6,
-            2,
-        ),
-        Form("taper", "太さの基準", _RADII, 12, 2),
-        Form(
-            "ends",
-            "桁の両端",
-            (
-                Item("thick", "桁の太端", "x", "mm"),
-                Item("thin", "桁の細端", "x", "mm"),
-                Item("trim_thick", "切り落とし（太端）", "-", "mm"),
-                Item("trim_thin", "切り落とし（細端）", "-", "mm"),
-                Item("margin_thick", "マンドレル余裕（太端）", "-", "mm"),
-                Item("margin_thin", "マンドレル余裕（細端）", "-", "mm"),
-            ),
-            22,
-            2,
-        ),
-        Form(
-            "hot_wire",
-            "NC熱線",
-            (
-                Item("length", "マンドレル長さ", "-", "mm", default=750.0),
-                Item("tenon", "ほぞ長さ", "-", "mm", default=0.0),
-            ),
-            32,
-            2,
-        ),
-        Form(
-            "bow",
-            "弓熱線",
-            (
-                Item("length", "マンドレル長さ", "-", "mm", default=450.0),
-                Item("tenon", "ほぞ長さ", "-", "mm", default=40.0),
-            ),
-            38,
-            2,
-        ),
-        Grid(
-            "stations",
-            "端の位置と太さ",
-            (
-                Item("name", "場所", text=True),
-                Item("x", "位置", "x", "mm"),
-                Item("vertical", "縦軸", "-", "mm"),
-                Item("horizontal", "横軸", "-", "mm"),
-            ),
-            6,
-            7,
-            6,
-            output=True,
-        ),
-        Grid("hot_wire_table", "NC熱線用", _MANDREL_ROW, 6, 12, 30, output=True),
-        Grid("bow_table", "弓熱線用", _MANDREL_ROW, 6, 19, 30, output=True),
-    ),
-    buttons=(
-        Button("マンドレル計算", "run_mandrel", 2, 7),
-        Button("CSV出力", "export_mandrel", 2, 9),
-    ),
-)
-
-# ---------------------------------------------------------------- プリプレグ
-
-PREPREG = Page(
-    "プリプレグ型紙",
-    "プリプレグの幅と切り出し線",
-    notes=(
-        "内側の層から順に入れます。オビ（上下面だけの補強層）には「オビ」、全周の層には「全周」を選びます。",
-        "切り出し線は、積層角ごとに1ファイルずつ Outputs フォルダに保存します（単位 mm）。",
-    ),
-    blocks=(
-        Form(
-            "input",
-            "桁とシート",
-            (
-                Item("spar", "桁名", text=True, default="1番"),
-                Item("length", "桁の長さ", "L", "mm"),
-                Item("root_minor", "根元の半径（短半軸）", "a", "mm"),
-                Item("root_major", "根元の半径（長半軸）", "b", "mm"),
-                Item("tip_minor", "先の半径（短半軸）", "a", "mm"),
-                Item("tip_major", "先の半径（長半軸）", "b", "mm"),
-                Item("thickness", "1枚の厚さ", "t", "mm", default=0.147),
-                Item("overlap_axial", "重ねしろ（軸方向）", "-", "mm", default=10.0),
-                Item("overlap_around", "重ねしろ（周方向）", "-", "mm", default=10.0),
-                Item("sheet_width", "シート幅", "-", "mm", default=1000.0),
-            ),
-            6,
-            2,
-        ),
-        Grid(
-            "plies",
-            "積層",
-            (
-                Item("angle", "積層角", "θ", "deg"),
-                Item("kind", "種類", choices=("全周", "オビ"), default="全周"),
-                Item("pieces_around", "周方向の分割数", "-", "-"),
-                Item(
-                    "pieces_along", "軸方向の分割数（空欄なら自動）", "-", "-", optional=True
-                ),
-            ),
-            6,
-            7,
-            PLIES,
-        ),
-        Grid(
-            "widths",
-            "周長と幅",
-            (
-                Item("perimeter_root", "根元の周長", "-", "mm"),
-                Item("perimeter_tip", "先の周長", "-", "mm"),
-                Item("width_root", "根元の幅", "-", "mm"),
-                Item("width_tip", "先の幅", "-", "mm"),
-            ),
-            6,
-            12,
-            PLIES,
-            output=True,
-        ),
-    ),
-    buttons=(
-        Button("幅の計算", "run_prepreg", 2, 7),
-        Button("切り出し線の出力", "export_prepreg", 2, 9),
-    ),
-)
-
 # ---------------------------------------------------------------- 外部出力
 
 EXPORT = Page(
@@ -865,11 +807,11 @@ EXPORT = Page(
 # ---------------------------------------------------------------- 三面図
 
 DRAWING = Page(
-    "三面図出力",
+    "三面図",
     "三面図の出力",
     notes=(
-        "形と諸元は、主翼・主翼(桁)・尾翼・胴体構造・カウル・全機計算の各シートから取ります。先に「全機計算」まで済ませてください。",
-        "このシートには、計算で決まらない寸法と、図面に書く文字だけを入れます。DXFとPDFは Outputs フォルダに保存します。",
+        "形と諸元は、主翼・主翼(桁)・尾翼・胴体構造・カウル・全機諸元の各シートから取ります。先に「全機諸元」の「全機計算」ボタンを押してください。",
+        "下の欄には、計算で決まらない寸法と、図面に書く文字を入れます。DXFとPDFは Outputs フォルダに保存します。L列から右は、CADへ写すための座標です。",
     ),
     blocks=(
         Form(
@@ -934,7 +876,7 @@ DRAWING = Page(
             25,
         ),
     ),
-    buttons=(Button("三面図出力", "export_three_view", 2, 5),),
+    buttons=(Button("三面図を出力（DXF・PDF）", "export_three_view", 2, 4, size=(200, 28)),),
 )
 
 # 部品表の初期値。番号は図の引き出し線にも使う
@@ -970,12 +912,9 @@ PAGES = (
     AIRCRAFT,
     ANALYSIS,
     TAIL,
-    MASS,
-    LAMINATE,
+    *SPARS.values(),
     FUSELAGE,
     COWL,
-    MANDREL,
-    PREPREG,
     EXPORT,
     DRAWING,
 )

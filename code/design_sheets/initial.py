@@ -15,12 +15,16 @@ from aircraft import excel_io as xl
 from aircraft import excel_structure as xs
 from design_sheets import pages
 
-LAMINATE_NAMES = dict(
-    zip(
-        xl.LAMINATES,
+# 桁の名前と、移植元の積層構成シート。4番桁は主翼に使っていないので入れない
+LAMINATE_SHEETS = {
+    name: sheet
+    for name, sheet in zip(
         ("0番", "1番", "2番", "3番", "4番", "水平尾翼", "垂直尾翼", "胴接", "胴体"),
+        xl.LAMINATES,
     )
-)
+    if name != "4番"
+}
+MANDREL_SHEETS = dict(zip(("胴体", "胴接", "2番"), xd.MANDREL_SHEETS))
 JOINTS = ("0番桁", "横桁の後端（T字）", "胴体太端", "胴接細端", "胴体細端")
 TUBES = (("横桁", "胴接"), ("上桁", "胴接"), ("胴接", "胴接"), ("胴体桁", "胴体"))
 
@@ -76,27 +80,37 @@ def _tail(book):
     }
 
 
-def _mass(book):
-    parts = xs.read_aircraft_parts(book)
-    return {
-        "parts": [
-            {"name": name, **asdict(part)}
-            for name, part in zip(xs.AIRCRAFT_PARTS, parts)
-        ]
+def _spar(book, name):
+    sheet = LAMINATE_SHEETS[name]
+    material, _, digits = xl.read_laminate(book, sheet)
+    material = asdict(material)
+    material["thickness"] *= 1.0e3
+    values = xd.read_prepreg(book, sheet)
+    mandrel = values["mandrel"]
+    result = {
+        "material": {**material, "digits": digits},
+        "plies": [
+            {
+                "angle": ply.angle,
+                "kind": "オビ" if ply.band else "全周",
+                "pieces_around": ply.pieces_around or None,
+                "pieces_along": ply.pieces_along or None,
+            }
+            for ply in values["plies"]
+        ],
     }
-
-
-def _laminate(book):
-    materials, plies = [], []
-    for sheet, name in LAMINATE_NAMES.items():
-        material, angles, digits = xl.read_laminate(book, sheet)
-        row = {"name": name, "digits": digits, **asdict(material)}
-        row["thickness"] *= 1.0e3
-        materials.append(row)
-        plies.append(
-            {"name": name, **{f"ply{i}": a for i, a in enumerate(angles, start=1)}}
-        )
-    return {"material": materials, "plies": plies}
+    if mandrel.length:  # 尾翼の桁には、型紙の寸法が入っていない
+        result["cut"] = {
+            "length": mandrel.length,
+            "root_minor": mandrel.root[0],
+            "root_major": mandrel.root[1],
+            "tip_minor": mandrel.tip[0],
+            "tip_major": mandrel.tip[1],
+            **asdict(values["settings"]),
+        }
+    if name in MANDREL_SHEETS:
+        result.update(_mandrel(book, MANDREL_SHEETS[name]))
+    return result
 
 
 def _fuselage(book):
@@ -134,8 +148,7 @@ def _cowl(book):
     return {"input": {**asdict(spec), "side": None, "top": None, "x": x, "y": y, "z": z}}
 
 
-def _mandrel(book):
-    sheet = xd.MANDREL_SHEETS[0]
+def _mandrel(book, sheet):
     taper, ends = xd.read_mandrel(book, sheet)
     (r1, r2), (x1, x2) = taper.radii, taper.positions
     hot_wire, bow = xd.read_mandrel_lengths(book, sheet)
@@ -161,29 +174,6 @@ def _mandrel(book):
     }
 
 
-def _prepreg(book):
-    """型紙の計算結果が残っている最初の桁。"""
-    sheet = next(s for s in xl.LAMINATES if xd.has_prepreg_result(book, s))
-    values = xd.read_prepreg(book, sheet)
-    mandrel, settings = values["mandrel"], values["settings"]
-    return {
-        "input": {
-            "spar": LAMINATE_NAMES[sheet],
-            "length": mandrel.length,
-            "root_minor": mandrel.root[0],
-            "root_major": mandrel.root[1],
-            "tip_minor": mandrel.tip[0],
-            "tip_major": mandrel.tip[1],
-            "thickness": values["thickness"],
-            **asdict(settings),
-        },
-        "plies": [
-            {**asdict(ply), "kind": "オビ" if ply.band else "全周"}
-            for ply in values["plies"]
-        ],
-    }
-
-
 def _export(book):
     return {"settings": {"tail_height": xd.read_tail_height(book)}}
 
@@ -194,12 +184,10 @@ def read_initial(book):
         pages.AIRCRAFT: _aircraft,
         pages.ANALYSIS: _analysis,
         pages.TAIL: _tail,
-        pages.MASS: _mass,
-        pages.LAMINATE: _laminate,
         pages.FUSELAGE: _fuselage,
         pages.COWL: _cowl,
-        pages.MANDREL: _mandrel,
-        pages.PREPREG: _prepreg,
         pages.EXPORT: _export,
     }
-    return {page.name: read(book) for page, read in readers.items()}
+    values = {page.name: read(book) for page, read in readers.items()}
+    values.update({page.name: _spar(book, name) for name, page in pages.SPARS.items()})
+    return values

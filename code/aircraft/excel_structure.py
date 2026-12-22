@@ -298,7 +298,6 @@ def read_mass_properties(book, part):
     return MassProperties(*(book.number(sheet, c) for c in cells))
 
 
-AIRCRAFT_PARTS = ("主翼", "水平尾翼", "垂直尾翼", "胴体", "パイロット+その他")
 
 
 def read_aircraft_parts(book):

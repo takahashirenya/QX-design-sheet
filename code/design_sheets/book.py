@@ -173,10 +173,14 @@ def add_page(workbook, page, initial):
     """initial は {表の key: 値の辞書、または辞書の並び}。"""
     sheet = workbook.create_sheet(page.name)
     sheet.sheet_view.showGridLines = False
-    title = sheet.cell(2, 2, page.title)
+    title = sheet.cell(page.title_row, 2, page.title)
     title.font = Font(name=FONT, size=14, bold=True)
     for i, note in enumerate(page.notes):
-        sheet.cell(3 + i, 2, note).font = Font(name=FONT, size=10, color="595959")
+        sheet.cell(page.title_row + 1 + i, 2, note).font = Font(name=FONT, size=10, color="595959")
+    for row, heading, note in page.sections:
+        sheet.cell(row, 2, heading).font = Font(name=FONT, size=14, bold=True)
+        sheet.cell(row + 1, 2, note).font = Font(name=FONT, size=10, color="595959")
+        sheet.row_dimensions[row].height = 30
     for block in page.blocks:
         if isinstance(block, Grid):
             _add_grid(sheet, block, initial.get(block.key, []))
@@ -186,7 +190,7 @@ def add_page(workbook, page, initial):
     for chart in page.charts:
         _add_chart(sheet, page, chart)
     _column_widths(sheet, page)
-    sheet.row_dimensions[2].height = 30
+    sheet.row_dimensions[page.title_row].height = 30
     sheet.page_setup.orientation = "landscape"
     sheet.page_setup.paperSize = sheet.PAPERSIZE_A3
     sheet.page_setup.fitToHeight = 0  # 縦は必要なページ数だけ使う

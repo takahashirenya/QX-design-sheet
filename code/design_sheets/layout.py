@@ -149,6 +149,7 @@ class Button:
     function: str  # actions.py の関数名
     row: int
     column: int
+    size: tuple = (110, 24)  # 幅と高さ [pt]
 
 
 @dataclass(frozen=True)
@@ -165,12 +166,16 @@ class Chart:
 
 @dataclass(frozen=True)
 class Page:
-    name: str
+    """1枚のシートに置く計算の部品。もとからあるシートの一部に置くこともある。"""
+
+    name: str  # シート名
     title: str
     blocks: tuple
     buttons: tuple = ()
     charts: tuple = ()
     notes: tuple = field(default=())  # 表題の下に書く説明
+    title_row: int = 2
+    sections: tuple = ()  # 途中に置く見出し。(行, 見出し, 説明)
 
     def block(self, key):
         return next(b for b in self.blocks if b.key == key)
@@ -180,7 +185,7 @@ class Page:
             return book.sheets[self.name]
         except Exception as error:  # xlwings は、シートがないと COM の例外を出す
             raise InputError(
-                f"シート「{self.name}」がありません。setup_sheets.py を実行してください"
+                f"シート「{self.name}」がありません。シート名が変わっていないか確かめてください"
             ) from error
 
     def read(self, book, key):
