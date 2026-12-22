@@ -2,6 +2,7 @@
 
 import math
 from dataclasses import dataclass
+from functools import lru_cache
 
 import numpy as np
 
@@ -16,6 +17,7 @@ class TubeSection:
     perimeter: float  # 板厚中心線の周長 [mm]
 
 
+@lru_cache(maxsize=1024)  # 桁には同じ断面が続くので、使い回す
 def ellipse_tube(b_out, a_out, b_in, a_in, divisions=32766):
     """長半軸 b・短半軸 a [mm] の楕円パイプ。divisions は1/4周の分割数。
 

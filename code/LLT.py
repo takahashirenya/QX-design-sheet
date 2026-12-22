@@ -9,9 +9,7 @@ import xlwings as xw
 
 from LLT_function.calculaton_yz import calculation_yz
 from LLT_function.calculate_cp import calculation_cp
-from LLT_function.caluculate_ypzp import calculation_ypzp
-from LLT_function.calculate_Rij import calculation_Rij
-from LLT_function.caluculate_Qij import calculation_Qij
+from LLT_function.influence import influence_matrix
 from LLT_function.update_circulation import update_circulation
 from LLT_function.calculate_downwash import calculation_downwash
 from LLT_function.calculate_alpha_effective import calculation_alpha_effective
@@ -220,88 +218,7 @@ def FindWorkbookUpOne(Pattern="*.xlsm"):
     return max(matches, key=lambda p: p.stat().st_mtime)
 
 
-def smooth_circulation(circulation, dy, n_iter=10, lam=0.5, preserve_lift=True):
-    """
-    circulation : shape (2n,) の Γ 分布
-    dy          : shape (2n,) のパネル幅
-    n_iter      : スムージング反復回数（大きいほど滑らかになる）
-    lam         : スムージング強さ (0<lam<1)
-    preserve_lift : True のとき、スムージング前後で総揚力が変わらないようスケール
-
-    ここでは、右半分だけを平滑化してから左右対称にコピーする前提
-    （幾何が左右対称のケース）。
-    """
-    gamma = circulation.copy()
-    n2 = gamma.size
-    n = n2 // 2
-
-    # 右半分のΓと幅
-    g = gamma[n:].copy()  # shape (n,)
-    w = dy[n:].copy()  # shape (n,)
-
-    # スムージング前の総揚力に相当する量（Γ×dy の和）
-    if preserve_lift:
-        lift_before = float(np.sum(g * w))
-
-    # 1次元ラプラシアン型スムージング
-    for _ in range(n_iter):
-        g_new = g.copy()
-        # 端はそのまま、中だけ隣との平均に寄せる
-        g_new[1:-1] = (1.0 - lam) * g[1:-1] + 0.5 * lam * (g[2:] + g[:-2])
-        g = g_new
-
-    if preserve_lift:
-        lift_after = float(np.sum(g * w))
-        if lift_after != 0.0:
-            scale = lift_before / lift_after
-            g *= scale
-
-    # 右半分を書き戻し、左半分は左右対称と仮定してミラーコピー
-    gamma[n:] = g
-    gamma[:n] = g[::-1]
-
-    return gamma
-
-
-def make_smooth_circulation_poly(circulation, dy, cp, degree=5, preserve_lift=True):
-    """
-    circulation : shape (2n,)   収束後の Γ 分布
-    dy          : shape (2n,)   パネル幅
-    cp          : shape (3,2n)  コントロールポイント（cp[1,:] が y 座標と仮定）
-    degree      : 多項式の次数（3〜6くらいがおすすめ）
-    preserve_lift : True なら ∑Γdy を保つようスケール
-    """
-
-    gamma = circulation.copy()
-    n2 = gamma.size
-    n = n2 // 2
-
-    # 右半分の y 座標と Γ
-    y_right = cp[1, n:]  # (n,)
-    g_right = gamma[n:]  # (n,)
-    w_right = dy[n:]  # (n,)
-
-    # 無次元スパン位置 η = y / ymax にして条件を安定化
-    eta = y_right / np.max(np.abs(y_right))
-
-    # η–Γ を degree 次の多項式でフィット
-    coeff = np.polyfit(eta, g_right, deg=degree)
-    g_fit = np.polyval(coeff, eta)
-
-    if preserve_lift:
-        lift_before = float(np.sum(g_right * w_right))
-        lift_after = float(np.sum(g_fit * w_right))
-        if abs(lift_after) > 0.0:
-            g_fit *= lift_before / lift_after
-
-    gamma_smooth = gamma.copy()
-    gamma_smooth[n:] = g_fit  # 右側
-    gamma_smooth[:n] = g_fit[::-1]  # 左側はミラー（左右対称を仮定）
-
-    return gamma_smooth
-
-
-def vlm_wing(Wing, state, excel_data, output_circulation_position, smooth_circ=False):
+def vlm_wing(Wing, state, excel_data, output_circulation_position):
 
     # =========================================================
     # 値を読み込み
@@ -325,19 +242,7 @@ def vlm_wing(Wing, state, excel_data, output_circulation_position, smooth_circ=F
 
     cp = np.zeros((3, 2 * n))
 
-    yp = np.zeros((n2, n2))
-    zp = np.zeros((n2, n2))
-    ymp = np.zeros((n2, n2))
-    zmp = np.zeros((n2, n2))
-
     ds = Wing["dy"] / 2.0  # パネル半幅
-
-    Rpij = np.zeros((n2, n2))
-    Rmij = np.zeros((n2, n2))
-    Rpijm = np.zeros((n2, n2))
-    Rmijm = np.zeros((n2, n2))
-
-    Qij = np.zeros((n2, n2))
 
     circulation = np.zeros(n2, dtype=float)
     circulation_old = np.zeros_like(circulation)
@@ -423,34 +328,7 @@ def vlm_wing(Wing, state, excel_data, output_circulation_position, smooth_circ=F
 
         calculation_cp(Wing, state, cp, y, z)
 
-        calculation_ypzp(Wing, state, yp, zp, ymp, zmp, cp, dihedral_angle)
-
-        calculation_Rij(Wing, state, ds, yp, zp, ymp, zmp, Rpij, Rmij, Rpijm, Rmijm)
-
-        calculation_Qij(
-            Wing,
-            state,
-            ds,
-            yp,
-            zp,
-            ymp,
-            zmp,
-            Rpij,
-            Rmij,
-            Rpijm,
-            Rmijm,
-            dihedral_angle,
-            Qij,
-        )
-
-        if smooth_circ:
-            circulation = smooth_circulation(
-                circulation,
-                Wing["dy"],
-                n_iter=10,
-                lam=0.5,
-                preserve_lift=True,
-            )
+        Qij = influence_matrix(cp[1], cp[2], dihedral_angle, ds, float(state["hE"]))
 
         update_circulation(
             Wing,
@@ -501,7 +379,7 @@ def vlm_wing(Wing, state, excel_data, output_circulation_position, smooth_circ=F
         ) = calculate_aero(
             Wing,
             state,
-            cp[:2, :],
+            cp[1:3, :],  # スパン位置 y と高さ z
             chord_cp,
             setting_angle,
             alpha_effective,
@@ -554,15 +432,6 @@ def vlm_wing(Wing, state, excel_data, output_circulation_position, smooth_circ=F
             eix=excel_data["Eix"],
             gj=excel_data["GJ"],
         )
-
-        if smooth_circ:
-            circulation = make_smooth_circulation_poly(
-                circulation,
-                Wing["dy"],
-                cp,
-                degree=5,
-                preserve_lift=True,
-            )
 
         # ====== 収束判定（Lift の相対変化）======
         if iteration >= 2:
@@ -665,7 +534,6 @@ def vlm_wing(Wing, state, excel_data, output_circulation_position, smooth_circ=F
 
 
 def output_to_excel(
-    output_data_smooth,
     output_data,
     col_circulation="O",
     col_dihedral="N",
@@ -675,22 +543,22 @@ def output_to_excel(
 ):
     wb = xw.Book.caller()
     sheet = wb.sheets["主翼(平面形)"]
-    n = output_data_smooth["n"]
+    n = output_data["n"]
     sheet.range(f"{col_circulation}208").options(transpose=True).value = (
-        output_data_smooth["circulation"][n:]
+        output_data["circulation"][n:]
     )
     sheet.range(f"{col_dihedral}208").options(transpose=True).value = (
-        output_data_smooth["dihedral_angle"][n:]
+        output_data["dihedral_angle"][n:]
     )
     sheet.range(f"{col_y}208").options(transpose=True).value = output_data["y"][n:]
     sheet.range(f"{col_z}208").options(transpose=True).value = output_data["z"][n:]
 
     out = np.array(
         [
-            output_data_smooth["Lift"],  # N28: 最終反復の揚力
-            output_data_smooth["Drag_induced"],  # N29: 最終反復の誘導抗力
-            output_data_smooth["efficiency"],  # N30: 翼効率 e
-            output_data_smooth["Drag_total"],  # N31: 最終反復の総抗力
+            output_data["Lift"],  # N28: 最終反復の揚力
+            output_data["Drag_induced"],  # N29: 最終反復の誘導抗力
+            output_data["efficiency"],  # N30: 翼効率 e
+            output_data["Drag_total"],  # N31: 最終反復の総抗力
         ],
         dtype=float,
     ).reshape(4, 1)
@@ -732,7 +600,6 @@ def solve_V_for_L(
             State,
             data,
             output_circulation_position=True,
-            smooth_circ=False,
         )
         return float(out["Lift"])
 
@@ -853,22 +720,9 @@ def LLT_main(
     state = excel_data["State"]
     wing = excel_data["Wing"]
     data = excel_data["data"]
-    out_raw = vlm_wing(
-        wing, state, data, output_circulation_position=True, smooth_circ=True
-    )
-    gamma_smooth = make_smooth_circulation_poly(
-        out_raw["circulation"],
-        wing["dy"],
-        out_raw["cp"],
-        degree=5,
-        preserve_lift=True,
-    )
-
-    out_smooth = out_raw.copy()
-    out_smooth["circulation"] = gamma_smooth
+    output_data = vlm_wing(wing, state, data, output_circulation_position=True)
     output_to_excel(
-        out_smooth,
-        out_raw,
+        output_data,
         col_circulation,
         col_dihedral,
         col_y,
@@ -982,7 +836,6 @@ def LLT_result():
             State,
             data,
             output_circulation_position=True,
-            smooth_circ=False,
         )
 
         CL = float(out["CL"])
@@ -1038,7 +891,6 @@ def LLT_steady():
         State,
         data,
         output_circulation_position=True,
-        smooth_circ=False,
     )
     n = Wing["span_div"]
 
@@ -1131,17 +983,9 @@ if __name__ == "__main__":
     #     excel_data["State"],
     #     excel_data["data"],
     #     True,
-    #     smooth_circ=False,
-    # )
-    # output_data_smooth = vlm_wing(
-    #     excel_data["Wing"],
-    #     excel_data["State"],
-    #     excel_data["data"],
-    #     True,
-    #     smooth_circ=True,
     # )
     # t2 = time.perf_counter()
-    # output_to_excel(output_data_smooth, output_data)
+    # output_to_excel(output_data)
     # t3 = time.perf_counter()
 
     # print(f"read_from_excel: {t1 - t0:.3f} s")

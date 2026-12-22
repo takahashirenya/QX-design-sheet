@@ -7,6 +7,7 @@ import numpy as np
 import openpyxl
 
 from aircraft.laminate import PlyMaterial
+from aircraft.performance import AircraftModel
 from aircraft.state import FlightState
 from aircraft.tail_surface import AirfoilPolynomial, SurfaceGeometry
 from aircraft.whole_aircraft import AircraftConfig, LateralDerivatives, SurfaceSummary
@@ -481,3 +482,29 @@ AIRCRAFT_CELLS = {
     "roll_inverse_time": "X78",
 }
 COWL_CD_CELL = "D26"
+
+
+# ---------------------------------------------------------------- 全機の解析
+
+PLANE_ANALYSIS = "全機解析(sht9)"
+
+
+def read_aircraft_model(book):
+    """条件を変えて繰り返し計算するための、機体全体の情報。"""
+    wing, _, data = read_wing(book)
+    return AircraftModel(
+        wing=wing,
+        wing_data=data,
+        tail=read_surface_geometry(book, TAIL),
+        fin=read_surface_geometry(book, FIN),
+        config=read_aircraft_config(book),
+        tail_incidence=read_tail_incidence(book),
+        cowl_polynomial=read_cowl_polynomial(book),
+        cowl_cm=book.number(AIRCRAFT, "I35"),
+        cm_elevator=book.number(AIRCRAFT, "J60"),
+    )
+
+
+def read_control_method(book):
+    """つり合わせ方。重心移動なら True、エレベータなら False。"""
+    return book.text(PLANE_ANALYSIS, "AR42") == "重心移動"

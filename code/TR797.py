@@ -18,7 +18,6 @@ import xlwings as xw
 from pathlib import Path
 from excel_col_to_num import excel_col_to_num
 
-
 def _build_interp_matrix(y: np.ndarray, knots_y: np.ndarray) -> np.ndarray:
     """
     線形補間行列 N を作る（Γ = N @ Γ_ctrl）。
@@ -50,7 +49,6 @@ def _build_interp_matrix(y: np.ndarray, knots_y: np.ndarray) -> np.ndarray:
         Nmat[i, j] = 1.0 - t
         Nmat[i, j + 1] = t
     return Nmat
-
 
 def TR797_poly_py(
     span_div: int,
@@ -155,7 +153,6 @@ def TR797_poly_py(
         * c_imj
         + ((zmpp) / (Rmijmp * Rmijmp) - (zmpp) / (Rpijmp * Rpijmp)) * s_imj
     ) * (1.0 / (2.0 * np.pi))
-    np.set_printoptions(threshold=np.inf)
 
     # ★Aij, b, c も ds_vec で
     Aij = np.pi * Qij * ds_i
@@ -231,9 +228,6 @@ def TR797_poly_py(
     e = ((Lift * Lift) / (2.0 * np.pi * rho * U * U * le * le)) / Di
     beta_out = BendingMoment / ((2.0 / (3.0 * np.pi)) * le * Lift)
 
-    print("Qij:", Qij)
-    print(Gamma)
-
     # 出力テーブル（VBA 互換）
     out_tbl = np.zeros((N + 1, 2))
     out_tbl[:N, 0] = Gamma
@@ -247,7 +241,6 @@ def TR797_poly_py(
         "BendingMoment": BendingMoment,
     }
     return out_tbl, summary, knots_y, Gamma_ctrl
-
 
 def _read_vector_from_range(sheet, col_letter: str, span_div: int) -> np.ndarray:
     """
@@ -277,7 +270,6 @@ def _read_vector_from_range(sheet, col_letter: str, span_div: int) -> np.ndarray
             except Exception:
                 vec[i] = 0.0
     return vec
-
 
 def _read_col_ffill(
     wing, row_start: int, row_end: int, col: int, *, default=0.0
@@ -323,7 +315,6 @@ def _read_col_ffill(
 
     return out
 
-
 def read_span_arrays_from_sheet(
     wing,
     n: int,
@@ -350,7 +341,6 @@ def read_span_arrays_from_sheet(
 
     ds_vec = 0.5 * dy_right
     return y, z, phi, ds_vec
-
 
 def TR797_1():
     try:
@@ -436,7 +426,6 @@ def TR797_1():
     sheet.range("N26").value = summary["beta"]
     sheet.range("I22").options(transpose=True).value = Gamma_ctrl
     sheet.range("H22").options(transpose=True).value = Gamma_ctrl_eclipse
-
 
 def TR797_2():
     try:
@@ -528,7 +517,6 @@ def TR797_2():
     sheet.range("I41").options(transpose=True).value = Gamma_ctrl
     sheet.range("H41").options(transpose=True).value = Gamma_ctrl_eclipse
 
-
 def TR797_3():
     wb = xw.Book.caller()
     sheet = wb.sheets.active
@@ -599,7 +587,6 @@ def TR797_3():
     sheet.range("I61").options(transpose=True).value = Gamma_ctrl
     sheet.range("H61").options(transpose=True).value = Gamma_ctrl_eclipse
 
-
 # エクセルを探す関数。
 def FindWorkbookUpOne(Pattern="*.xlsm"):
     parent_dir = Path(__file__).resolve().parent.parent
@@ -608,7 +595,6 @@ def FindWorkbookUpOne(Pattern="*.xlsm"):
         raise FileNotFoundError(f"No files matching {Pattern} in {parent_dir}")
     # 最新更新ファイル
     return max(matches, key=lambda p: p.stat().st_mtime)
-
 
 if __name__ == "__main__":
     wb_path = FindWorkbookUpOne("*.xlsm")
