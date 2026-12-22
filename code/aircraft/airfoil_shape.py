@@ -18,19 +18,21 @@ REYNOLDS_DEGREE = 6  # レイノルズ数の次数（Cl には使わない）
 
 
 def read_coordinates(path):
-    """翼型の座標ファイルを読む。
+    """翼型の座標ファイル（.dat か .txt）を読む。
 
-    .dat は1行目を翼型名として飛ばす（Selig形式）。.txt は1行目から座標とみなす。
+    1行目の翼型名、空の行、# で始まる行は飛ばす。区切りは空白、タブ、カンマ。
     """
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    if path.suffix.lower() == ".dat":
-        lines = lines[1:]
     points = []
-    for line in lines:
+    for i, line in enumerate(lines):
         fields = line.replace(",", " ").split()
         if len(fields) < 2 or fields[0].startswith("#"):
             continue
-        points.append((float(fields[0]), float(fields[1])))
+        try:
+            points.append((float(fields[0]), float(fields[1])))
+        except ValueError:
+            if i > 0:
+                raise
     if not points:
         raise ValueError(f"{path.name} に座標がありません")
     return np.array(points)

@@ -6,9 +6,12 @@
 """
 
 import math
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, replace
+from functools import partial
 
 import numpy as np
+from threadpoolctl import threadpool_limits
 
 from aircraft.performance import evaluate_plane
 
@@ -42,16 +45,11 @@ def _terms(airspeed, alpha, height, degrees):
     )
 
 
-def sample_forces(
-    model, state, alphas=GRID_ALPHAS, heights=GRID_HEIGHTS, speeds=GRID_SPEEDS
-):
-    """格子点ごとの [V, α, h, Cx, Cz, Cm]。速度、高度、迎角の順に速く変わる。
-
-    既定の格子は29,791点で、数分かかる。
-    """
+def _forces_at_alpha(model, state, heights, speeds, alpha):
+    cos, sin = math.cos(math.radians(alpha)), math.sin(math.radians(alpha))
     rows = []
-    for alpha in alphas:
-        cos, sin = math.cos(math.radians(alpha)), math.sin(math.radians(alpha))
+    # 行列計算が中でさらに並列化すると、プロセスどうしがCPUを取り合って大幅に遅くなる
+    with threadpool_limits(limits=1):
         for height in heights:
             for speed in speeds:
                 now = replace(state, alpha=alpha, height=height, airspeed=speed)
@@ -59,7 +57,29 @@ def sample_forces(
                 cx = -p.cd * cos + p.cl * sin
                 cz = -p.cl * cos - p.cd * sin
                 rows.append((speed, alpha, height, cx, cz, p.cm_cg))
-    return np.array(rows)
+    return rows
+
+
+def sample_forces(
+    model,
+    state,
+    alphas=GRID_ALPHAS,
+    heights=GRID_HEIGHTS,
+    speeds=GRID_SPEEDS,
+    workers=None,
+):
+    """格子点ごとの [V, α, h, Cx, Cz, Cm]。速度、高度、迎角の順に速く変わる。
+
+    既定の格子は29,791点ある。workers 個のプロセスで迎角ごとに分担する（省略すると
+    CPUの数）。workers=1 では、プロセスを増やさずに順に計算する。
+    """
+    work = partial(_forces_at_alpha, model, state, heights, speeds)
+    if workers == 1:
+        blocks = [work(alpha) for alpha in alphas]
+    else:
+        with ProcessPoolExecutor(workers) as pool:
+            blocks = list(pool.map(work, alphas))
+    return np.array([row for block in blocks for row in block])
 
 
 def fit_forces(samples, degrees=DEGREES, shift_target=True):
