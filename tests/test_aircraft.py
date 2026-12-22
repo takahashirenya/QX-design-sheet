@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from aircraft.control_surface import dbox_section
+from aircraft.flight_model import ForcePolynomial, fit_forces
 from aircraft.laminate import PlyMaterial, compressive_strength, laminate_stiffness
 from aircraft.state import FlightState, atmosphere
 from aircraft.tail_surface import (
@@ -119,3 +120,26 @@ def test_dbox_shear_center_is_inside_the_box():
     result = dbox_section(800.0, control_ratio=0.6, naca_thickness=9.0, skin_mm=0.5)
     assert 0.0 < result.shear_center_ratio < 0.4
     assert result.fixed_chord == pytest.approx(0.32)
+
+
+def test_force_fit_recovers_a_polynomial():
+    """多項式から作った標本を近似すると、元の係数に戻る。"""
+    degrees = (1, 2, 2)
+    coefficients = np.random.default_rng(0).normal(size=(3, 18))
+    truth = ForcePolynomial(coefficients, degrees)
+    grid = np.meshgrid(np.linspace(6, 12, 4), np.arange(-3.0, 4.0), [0.5, 1.0, 2.0, 4.0])
+    points = np.stack([g.ravel() for g in grid], axis=1)
+    samples = np.array([[*p, *truth.evaluate(*p)] for p in points])
+    fitted = fit_forces(samples, degrees, shift_target=False)
+    np.testing.assert_allclose(fitted.coefficients, coefficients, rtol=1e-8)
+    # 既定ではVBAと同じく、結果を1つずらして対応させる
+    shifted = samples.copy()
+    shifted[1:, 3:], shifted[0, 3:] = samples[:-1, 3:], 9.9
+    shifted = np.vstack([shifted, [0.0] * 6])[: len(samples)]
+    again = fit_forces(shifted, degrees)
+    last = np.vstack([samples[:-1], [*samples[-1, :3], 0.0, 0.0, 0.0]])
+    np.testing.assert_allclose(
+        again.coefficients,
+        fit_forces(last, degrees, shift_target=False).coefficients,
+        rtol=1e-8,
+    )

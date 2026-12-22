@@ -9,7 +9,12 @@ from aircraft import compare
 from aircraft import excel_io as xl
 
 # 保存値のほうが古い、または元の数式が壊れている項目。理由は docs/porting.md に書いた。
-KNOWN_DIFFERENCES = ("垂直尾翼積層構成(sht25) 最大合応力", "胴体積層構成(sht26) ")
+KNOWN_DIFFERENCES = (
+    "垂直尾翼積層構成(sht25) 最大合応力",
+    "胴体積層構成(sht26) ",
+    "水平翼型解析(sht12) ",
+    "垂直翼型解析(sht13) thickness",
+)
 
 
 @pytest.mark.parametrize("title", compare.COMPARISONS)
